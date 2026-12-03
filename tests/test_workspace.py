@@ -66,11 +66,11 @@ def test_add_todo_appends_to_pending_and_keeps_everything(dirs):
     text = (todos / "bix-ai.md").read_text()
     assert _kept_in_order(EXISTING, text)
     lines = text.splitlines()
-    i = lines.index("- [ ] Write tools  ")
+    i = lines.index("- [0] Write tools  ")              # state 0: not ready
     assert lines[i + 1:i + 4] == [
         "  **Why:** asked for  ",
         "  **Notes:** see GUIDE  ",
-        f"  **Added by:** ai.Bix (local:gemma4:26b), {TODAY}",
+        f"  **By:** ai.Bix (local:gemma4:26b), {TODAY}",
     ]
     assert lines.index("## Pending") < i < lines.index("## Plans")
     assert lines[i - 1] == "" and lines[i + 4] == ""       # blank line either side
@@ -82,7 +82,7 @@ def test_add_todo_creates_a_new_project_file_in_guide_shape(dirs):
     lines = _lines(todos / "beatshare.md")
     assert lines[0] == "# beatshare"
     assert [l for l in lines if l.startswith("## ")] == ["## Pending", "## Plans", "## Done"]
-    assert lines.index("## Pending") < lines.index("- [ ] Add swing  ") < lines.index("## Plans")
+    assert lines.index("## Pending") < lines.index("- [0] Add swing  ") < lines.index("## Plans")
 
 
 def test_add_todo_collapses_newlines_so_one_item_stays_one_item(dirs):
@@ -102,7 +102,7 @@ def test_add_todo_rejects_bad_or_reserved_project_names(dirs, project):
 def test_add_todo_accepts_a_trailing_md_and_any_case(dirs):
     todos, _ = dirs
     workspace.add_todo("Bix-AI.md", "Case test", actor="x")
-    assert "- [ ] Case test  " in _lines(todos / "bix-ai.md")
+    assert "- [0] Case test  " in _lines(todos / "bix-ai.md")
 
 
 def test_add_todo_limits(dirs):
@@ -190,6 +190,17 @@ def test_complete_todo_ambiguous_or_missing(dirs):
     with pytest.raises(WorkspaceError, match="doesn't exist"):
         workspace.complete_todo("beatshare", "x", actor="x")
     assert (todos / "bix-ai.md").read_text() == before
+
+
+def test_complete_todo_closes_a_not_ready_item_but_not_one_in_progress(dirs):
+    todos, _ = dirs
+    workspace.add_todo("bix-ai", "Fresh idea", actor="x")
+    workspace.complete_todo("bix-ai", "fresh idea", actor="x")       # its own [0] item
+    assert any(l.startswith("- [x] Fresh idea") for l in _lines(todos / "bix-ai.md"))
+    path = todos / "bix-ai.md"
+    path.write_text(path.read_text().replace("- [ ] Plan mode", "- [2] Plan mode"))
+    with pytest.raises(WorkspaceError, match="No open item"):
+        workspace.complete_todo("bix-ai", "plan mode", actor="x")    # a project agent's
 
 
 # ── outbox ────────────────────────────────────────────────────────────────────

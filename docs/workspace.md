@@ -29,12 +29,14 @@ Project names are the file name without `.md` — check `list_directory` on
 `tour_tracker`, …). `ALL.md` is generated and can't be edited.
 
 - `add_todo(project, task, why?, notes?)` — one-line task under **Pending**.
-  Put the reasoning in `why`, constraints and gotchas in `notes`.
+  Put the reasoning in `why`, constraints and gotchas in `notes`. It is
+  written as not ready (`- [0]`, `By: ai.Bix`); Matt marks it ready on the
+  jobs board before anyone works on it.
 - `add_plan(project, title, goal, steps, effort?)` — under **Plans**. Steps
   should be specific enough (files, commands, decisions) to carry out in a
   later session without re-explaining. Effort: small < 1 h, medium ≈ half a
   day, large = several sessions.
-- `complete_todo(project, match)` — moves the one open task whose title
+- `complete_todo(project, match)` — moves the one open task (not one in progress) whose title
   contains `match` to **Done** with today's date. If it matches several, you
   get the candidates back and nothing changes; retry with more of the title.
 

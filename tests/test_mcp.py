@@ -165,7 +165,7 @@ def test_mcp_write_tools_tag_with_bix_actor(tmp_path):
         resp = _send(proc, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {
             "name": "add_todo", "arguments": {"project": "infra", "task": "From pro"}}})
         assert "isError" not in resp["result"], resp
-        assert "**Added by:** ai.Bix (pro:claude-opus)" in (todos / "infra.md").read_text()
+        assert "**By:** ai.Bix (pro:claude-opus)" in (todos / "infra.md").read_text()
 
         resp = _send(proc, {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {
             "name": "write_outbox", "arguments": {"name": "../escape.md", "content": "x"}}})
