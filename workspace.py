@@ -6,7 +6,9 @@ Todo files follow bix-infra/todos/GUIDE.md (## Pending / ## Plans / ## Done).
 Edits only ever add lines or move a Pending item to Done — nothing existing is
 rewritten or deleted. Everything written is tagged with who wrote it
 (`actor`, e.g. "local:gemma4:26b") because Claude Code sessions read todos/
-and act on them: an entry a model wrote must stay recognisable as one.
+and act on them: an entry a model wrote must stay recognisable as one. A new
+todo is state 0 (`- [0]`, not ready) with `**By:** ai.Bix (<actor>), <date>`,
+which the jobs board reads as an ai.Bix item that Matt has to mark ready.
 
 Writes are atomic (temp file + rename) and serialised by an flock on the
 directory, which the app and the MCP subprocess share. Directories are read
@@ -26,6 +28,9 @@ from pathlib import Path
 PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 OUTBOX_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(md|txt)$")
 RESERVED_TODO_FILES = {"all", "guide"}       # ALL.md is generated; GUIDE.md is the spec
+# Items complete_todo may close: legacy unchecked, not ready, ready to start. In progress
+# (2) belongs to the project agent working it, and closes when its PR merges.
+OPEN_ITEMS = ("- [ ] ", "- [0] ", "- [1] ")
 MAX_TASK = 200
 MAX_FIELD = 1000
 MAX_STEPS = 30
@@ -141,12 +146,12 @@ def add_todo(project: str, task: str, why: str = "", notes: str = "", actor: str
     path = _todo_path(project)
     with _locked(path.parent):
         lines = _load(path, path.stem)
-        block = [f"- [ ] {task}  "]
+        block = [f"- [0] {task}  "]                      # 0: not ready until Matt says so
         if why:
             block.append(f"  **Why:** {why}  ")
         if notes:
             block.append(f"  **Notes:** {notes}  ")
-        block.append(f"  **Added by:** ai.Bix ({_actor(actor)}), {date.today().isoformat()}")
+        block.append(f"  **By:** ai.Bix ({_actor(actor)}), {date.today().isoformat()}")
         _append_to_section(lines, "Pending", block)
         _save(path, lines)
     return f"Added to {path.name} under Pending: {task}"
@@ -187,7 +192,7 @@ def complete_todo(project: str, match: str, actor: str = "") -> str:
         lines = _load(path, path.stem)
         start, end = _section(lines, "Pending")
         hits = [i for i in range(start + 1, end)
-                if lines[i].startswith("- [ ] ") and match in lines[i].lower()]
+                if lines[i].startswith(OPEN_ITEMS) and match in lines[i].lower()]
         if not hits:
             raise WorkspaceError(f"No open item in {path.name}'s Pending section contains '{match}'")
         if len(hits) > 1:
