@@ -200,8 +200,10 @@ def complete_todo(project: str, match: str, actor: str = "") -> str:
             raise WorkspaceError(f"'{match}' matches {len(hits)} open items — be more specific: {found}")
         i = hits[0]
         j = i + 1
-        while j < end and lines[j].startswith("  ") and lines[j].strip():   # the item's continuation lines
+        while j < end and lines[j].startswith((" ", "\t")):   # indented lines, even blank-looking ones
             j += 1
+        while j > i + 1 and not lines[j - 1].strip():          # trailing blanks aren't the item's
+            j -= 1
         task = lines[i][6:].rstrip()
         del lines[i:j]
         if i < len(lines) and not lines[i].strip() and i > 0 and not lines[i - 1].strip():

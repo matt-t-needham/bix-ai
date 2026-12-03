@@ -178,6 +178,22 @@ def test_complete_todo_moves_the_whole_item_to_done(dirs):
     assert "\n\n\n" not in (todos / "bix-ai.md").read_text()
 
 
+def test_complete_todo_moves_a_multi_line_item_whole(dirs):
+    todos, _ = dirs
+    path = todos / "bix-ai.md"
+    path.write_text(path.read_text().replace(
+        "- [ ] Plan mode — present a plan first\n  **Why:** fewer surprises\n",
+        "- [1] Plan mode — present a plan first\n    second line\n  \n    after a blank\n"
+        "  **Why:** fewer surprises\n  \n    why part two\n  \n"))
+    workspace.complete_todo("bix-ai", "plan mode", actor="x")
+    lines = _lines(path)
+    pending = lines[lines.index("## Pending"):lines.index("## Plans")]
+    assert not any(x in l for l in pending for x in ("second line", "after a blank", "why part two", "Why:** fewer"))
+    assert "  **Why:** lost on reload" in pending and "- [x] Old done thing — 2026-05-02" in pending
+    done = lines[lines.index("## Done"):]
+    assert done[-1].startswith("- [x] Plan mode — present a plan first")
+
+
 def test_complete_todo_ambiguous_or_missing(dirs):
     todos, _ = dirs
     before = (todos / "bix-ai.md").read_text()
