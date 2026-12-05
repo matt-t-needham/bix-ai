@@ -191,11 +191,11 @@ def test_the_restore_button_is_offered_for_each_revision(env, client, signed_in)
 
 def test_no_model_facing_tool_can_write_the_prompt(env):
     """The editor's POST is the only writer: the model's four write tools all
-    go through workspace.py, which is confined to the todos and outbox dirs."""
+    go through workspace.py, which is confined to the todo inbox and outbox dirs."""
     import tools
     import workspace
     assert tools.WRITE_TOOLS == {"add_todo", "add_plan", "complete_todo", "write_outbox"}
     prompt_dir = (config.DATA_DIR / "prompt").resolve()
-    for writable in (workspace.todos_dir(), workspace.outbox_dir()):
+    for writable in (workspace.todos_inbox(), workspace.outbox_dir()):
         assert prompt_dir != writable.resolve()
         assert writable.resolve() not in prompt_dir.parents

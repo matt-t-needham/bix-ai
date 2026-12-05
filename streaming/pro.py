@@ -18,7 +18,7 @@ log = logging.getLogger("router")
 # Immutable half, fixed at import; resolved_system() appends the
 # human-edited half (prompt_store.py) per request.
 _PRO_IDENTITY_PROMPT = identity_system_prompt(
-    tool_names=["list_directory", "read_file", "recall_memories",
+    tool_names=["list_directory", "read_file", "recall_memories", "list_todos",
                 "add_todo", "add_plan", "complete_todo", "write_outbox"],
     doc_topics=["memory", "modes", "workspace", "prompt"],
 )

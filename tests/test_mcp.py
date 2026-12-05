@@ -69,7 +69,7 @@ def test_tools_list():
         _init(proc)
         resp = _send(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
         names = {t["name"] for t in resp["result"]["tools"]}
-        assert names == {"list_directory", "read_file", "recall_memories",
+        assert names == {"list_directory", "read_file", "recall_memories", "list_todos",
                          "add_todo", "add_plan", "complete_todo", "write_outbox"}
     finally:
         proc.terminate()
@@ -141,19 +141,20 @@ def test_write_tool_schemas_match_the_tool_table():
     must stay identical to TOOL_TABLE's so pro mode offers the same tools."""
     import bix_mcp
     import tools
-    mcp = {t["name"]: t for t in bix_mcp.TOOL_DEFS if t["name"] in tools.WRITE_TOOLS}
-    table = {t["name"]: t for t in tools.TOOL_TABLE if t["name"] in tools.WRITE_TOOLS}
-    assert set(mcp) == set(table) == tools.WRITE_TOOLS
+    mirrored = tools.WRITE_TOOLS | {"list_todos"}
+    mcp = {t["name"]: t for t in bix_mcp.TOOL_DEFS if t["name"] in mirrored}
+    table = {t["name"]: t for t in tools.TOOL_TABLE if t["name"] in mirrored}
+    assert set(mcp) == set(table) == mirrored
     for name, t in table.items():
         assert mcp[name]["description"] == t["description"], name
         assert mcp[name]["inputSchema"] == t["input_schema"], name
 
 
 def test_mcp_write_tools_tag_with_bix_actor(tmp_path):
-    todos, outbox = tmp_path / "todos", tmp_path / "outbox"
-    todos.mkdir()
+    inbox, outbox = tmp_path / "inbox", tmp_path / "outbox"
+    inbox.mkdir()
     outbox.mkdir()
-    env_extra = {"TODOS_DIR": str(todos), "OUTBOX_DIR": str(outbox), "BIX_ACTOR": "pro:claude-opus"}
+    env_extra = {"TODOS_INBOX": str(inbox), "OUTBOX_DIR": str(outbox), "BIX_ACTOR": "pro:claude-opus"}
     os.environ.update(env_extra)
     try:
         proc = _spawn()
@@ -165,7 +166,8 @@ def test_mcp_write_tools_tag_with_bix_actor(tmp_path):
         resp = _send(proc, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {
             "name": "add_todo", "arguments": {"project": "infra", "task": "From pro"}}})
         assert "isError" not in resp["result"], resp
-        assert "**By:** ai.Bix (pro:claude-opus)" in (todos / "infra.md").read_text()
+        [name] = os.listdir(inbox)
+        assert json.loads((inbox / name).read_text())["actor"] == "pro:claude-opus"
 
         resp = _send(proc, {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {
             "name": "write_outbox", "arguments": {"name": "../escape.md", "content": "x"}}})
