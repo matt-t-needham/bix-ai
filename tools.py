@@ -3,8 +3,8 @@ TOOL_TABLE as {name, description, input_schema, handler}. The two wire
 formats — FS_TOOLS (Anthropic) and OLLAMA_TOOLS (OpenAI function shape) —
 are generated from that table. Add a tool by adding one table entry; never
 hand-write a per-provider definition again. The only tools that write are the
-workspace ones (WRITE_TOOLS) — structured todo edits and outbox drafts, all
-via workspace.py; everything else is read-only.
+workspace ones (WRITE_TOOLS) — todo suggestions for jobs to ingest and outbox
+drafts, all via workspace.py; everything else is read-only.
 """
 import asyncio
 import json
@@ -164,18 +164,32 @@ async def _tool_grep_blob(tool_input: dict) -> str:
     return await asyncio.to_thread(blobstore.grep, h, pattern, context_lines)
 
 
-# ── Workspace writes (todos/ + outbox/) ───────────────────────────────────────
+# ── Workspace (todo suggestions + outbox) ─────────────────────────────────────
 # `_actor` ("<mode>:<model>") is injected by the streaming adapter via
 # with_actor(), never taken from the model, and lands in each entry's tag.
 
 async def _workspace_call(fn, tool_input: dict, **kwargs) -> str:
     try:
         return await asyncio.to_thread(fn, actor=tool_input.get("_actor", ""), **kwargs)
+    except workspace.TodosUnavailable as e:
+        log.error("todos unavailable fn=%s err=%s", fn.__name__, e)
+        return f"Not written: {e}"
     except workspace.WorkspaceError as e:
         return f"Not written: {e}"
     except OSError as e:
         log.error("workspace write failed fn=%s err=%s", fn.__name__, e)
         return f"Not written — the write failed: {e}"
+
+
+async def _tool_list_todos(tool_input: dict) -> str:
+    try:
+        return await asyncio.to_thread(workspace.list_todos, tool_input.get("project", ""),
+                                       tool_input.get("include_done", False))
+    except workspace.TodosUnavailable as e:
+        log.error("todos unavailable fn=list_todos err=%s", e)
+        return f"Error: can't read the todo list — {e}. Tell the user; don't assume there are no todos."
+    except workspace.WorkspaceError as e:
+        return f"Error: {e}"
 
 
 async def _tool_add_todo(tool_input: dict) -> str:
@@ -326,18 +340,40 @@ TOOL_TABLE: list[dict] = [
         "brief": "Search a spilled blob for a regex pattern with surrounding context",
     },
     {
-        "name": "add_todo",
+        "name": "list_todos",
         "description": (
-            "Add a pending task to a project's todo list (bix-infra/todos/<project>.md). "
-            "Only when the user asks you to note, track or remember a task. Appends to the "
-            "Pending section; never edits existing entries."
+            "List a project's todos from the jobs board, with each item's id and state. "
+            "Open items only unless include_done is true. Use it to see what is tracked "
+            "and to find the id complete_todo needs."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "project": {
                     "type": "string",
-                    "description": "Todo file name without .md, e.g. 'bix-ai', 'infra', 'rageagain_channel'. A new name creates that project's file.",
+                    "description": "Project name, e.g. 'bix-ai', 'infra', 'rageagain_channel'.",
+                },
+                "include_done": {"type": "boolean",
+                                 "description": "Also list done and dismissed items (default false)."},
+            },
+            "required": ["project"],
+        },
+        "handler": _tool_list_todos,
+        "brief": "List a project's todos (id, state, text) from the jobs board",
+    },
+    {
+        "name": "add_todo",
+        "description": (
+            "Suggest a new task for a project's todo list. Jobs adds it as not ready and "
+            "Matt decides whether it goes ahead. Only when the user asks you to note, track "
+            "or remember a task. You can't edit existing items."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "project": {
+                    "type": "string",
+                    "description": "Project name, e.g. 'bix-ai', 'infra', 'rageagain_channel'. Prefer one list_todos already knows.",
                 },
                 "task": {"type": "string", "description": "One-line task title (max 200 chars)."},
                 "why": {"type": "string", "description": "Motivation or context (optional)."},
@@ -346,21 +382,22 @@ TOOL_TABLE: list[dict] = [
             "required": ["project", "task"],
         },
         "handler": _tool_add_todo,
-        "brief": "Add a pending task to bix-infra/todos/<project>.md",
+        "brief": "Suggest a new todo (Matt reviews it on the jobs board)",
     },
     {
         "name": "add_plan",
         "description": (
-            "Add an implementation plan to a project's todo file (its Plans section). "
-            "Only when the user asks you to write a plan down. Steps should be specific "
-            "enough to carry out in a later session without re-explanation."
+            "Suggest an implementation plan as a todo: the title becomes the todo, and the "
+            "goal, effort and steps go into its notes. Only when the user asks you to write "
+            "a plan down. Steps should be specific enough to carry out in a later session "
+            "without re-explanation."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "project": {
                     "type": "string",
-                    "description": "Todo file name without .md, e.g. 'bix-ai', 'infra', 'rageagain_channel'. A new name creates that project's file.",
+                    "description": "Project name, e.g. 'bix-ai', 'infra', 'rageagain_channel'. Prefer one list_todos already knows.",
                 },
                 "title": {"type": "string", "description": "Plan title."},
                 "goal": {"type": "string", "description": "One-line summary of what it achieves."},
@@ -372,29 +409,29 @@ TOOL_TABLE: list[dict] = [
             "required": ["project", "title", "goal", "steps"],
         },
         "handler": _tool_add_plan,
-        "brief": "Add an implementation plan to bix-infra/todos/<project>.md",
+        "brief": "Suggest a plan as a todo (goal, effort and steps in its notes)",
     },
     {
         "name": "complete_todo",
         "description": (
-            "Mark one pending task done: moves it from Pending to Done with today's date. "
-            "Only when the user says the work is finished. `match` is a distinctive piece "
-            "of the task's title; if it matches more than one open task, nothing changes "
-            "and you get the candidates back."
+            "Suggest that one open todo is done. This doesn't close it: Matt confirms it on "
+            "the jobs board. Only when the user says the work is finished. `match` is the "
+            "item's id from list_todos, or a distinctive piece of its text; if it matches "
+            "several items, or the item is in progress, nothing is sent and you're told why."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "project": {
                     "type": "string",
-                    "description": "Todo file name without .md, e.g. 'bix-ai', 'infra', 'rageagain_channel'. A new name creates that project's file.",
+                    "description": "Project name, e.g. 'bix-ai', 'infra', 'rageagain_channel'. Prefer one list_todos already knows.",
                 },
-                "match": {"type": "string", "description": "Text that appears in exactly one open task's title."},
+                "match": {"type": "string", "description": "The item's id, or text that appears in exactly one open item."},
             },
             "required": ["project", "match"],
         },
         "handler": _tool_complete_todo,
-        "brief": "Move a pending task to Done in bix-infra/todos/<project>.md",
+        "brief": "Suggest a todo is done (Matt confirms it on the jobs board)",
     },
     {
         "name": "write_outbox",

@@ -1,5 +1,7 @@
 """The workspace tools as the model sees them (tools.py wiring)."""
 import asyncio
+import json
+import os
 
 import pytest
 
@@ -8,12 +10,17 @@ import tools
 
 @pytest.fixture
 def dirs(tmp_path, monkeypatch):
-    todos, outbox = tmp_path / "todos", tmp_path / "outbox"
-    todos.mkdir()
+    inbox, outbox = tmp_path / "inbox", tmp_path / "outbox"
+    inbox.mkdir()
     outbox.mkdir()
-    monkeypatch.setenv("TODOS_DIR", str(todos))
+    monkeypatch.setenv("TODOS_INBOX", str(inbox))
+    monkeypatch.setenv("TODOS_EXPORT", str(tmp_path / "missing" / "todos.json"))
     monkeypatch.setenv("OUTBOX_DIR", str(outbox))
-    return todos, outbox
+    return inbox, outbox
+
+
+def _inbox(inbox):
+    return [json.loads((inbox / n).read_text()) for n in sorted(os.listdir(inbox))]
 
 
 def run(name, tool_input, actor="local:gemma4:26b"):
@@ -31,11 +38,16 @@ def test_with_actor_only_touches_write_tools_and_overrides_the_model():
 
 
 def test_add_todo_tags_the_actor_the_adapter_injected(dirs):
-    todos, _ = dirs
+    inbox, _ = dirs
     out = run("add_todo", {"project": "infra", "task": "T", "_actor": "forged"})
-    assert out.startswith("Added to infra.md")
-    text = (todos / "infra.md").read_text()
-    assert "ai.Bix (local:gemma4:26b)" in text and "forged" not in text
+    assert out.startswith("Suggested a new infra todo")
+    assert [m["actor"] for m in _inbox(inbox)] == ["local:gemma4:26b"]
+
+
+def test_a_missing_export_reaches_the_model_and_the_log(dirs, caplog):
+    out = run("list_todos", {"project": "infra"})
+    assert out.startswith("Error: can't read the todo list")
+    assert "todos unavailable fn=list_todos" in caplog.text
 
 
 def test_refusals_come_back_as_not_written(dirs):
@@ -54,13 +66,21 @@ def test_os_errors_are_reported_not_swallowed(dirs, monkeypatch, caplog):
 
 
 def test_every_write_tool_runs_end_to_end(dirs):
-    todos, outbox = dirs
-    assert run("add_todo", {"project": "beatshare", "task": "Swing"}).startswith("Added")
+    inbox, outbox = dirs
+    assert run("add_todo", {"project": "beatshare", "task": "Swing"}).startswith("Suggested")
     assert run("add_plan", {"project": "beatshare", "title": "P", "goal": "G",
-                            "steps": ["a", "b"], "effort": "small"}).startswith("Added plan")
-    assert run("complete_todo", {"project": "beatshare", "match": "swing"}).startswith("Moved to Done")
+                            "steps": ["a", "b"], "effort": "small"}).startswith("Suggested plan")
+    workspace_export = os.environ["TODOS_EXPORT"]
+    os.makedirs(os.path.dirname(workspace_export))
+    with open(workspace_export, "w") as f:
+        json.dump({"v": 1, "generated_at": "now", "todos": [
+            {"id": "abc", "project": "beatshare", "state": 0, "text": "Swing"}]}, f)
+    assert run("complete_todo", {"project": "beatshare", "match": "swing"}).startswith("Suggested to Matt")
     assert run("write_outbox", {"name": "d.md", "content": "hi"}).startswith("Wrote")
-    assert (outbox / "d.md").exists() and (todos / "beatshare.md").exists()
+    assert (outbox / "d.md").exists()
+    plan = _inbox(inbox)[1]
+    assert plan["text"] == "P" and plan["notes"] == "**Goal:** G\n**Effort:** small\n\n1. a\n2. b"
+    assert [m["kind"] for m in _inbox(inbox)] == ["add", "add", "complete"]
 
 
 def test_pro_mode_passes_its_model_to_the_mcp_server():

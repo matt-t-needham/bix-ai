@@ -1,13 +1,15 @@
 # Workspace: todos and outbox
 
-You can write in exactly two places, both under `/home/matt/apps/bix-infra/`:
+You can write in exactly two ways:
 
-- **`todos/<project>.md`** — Matt's per-project task lists, also read by the
-  Claude Code sessions that work on these projects.
-- **`outbox/`** — drafts for Matt to pick up by hand.
+- **Todo suggestions** — Matt's per-project todos live in a database on the
+  jobs board, which the Claude Code sessions working on these projects also
+  read. You can't change it directly: `add_todo`, `add_plan` and
+  `complete_todo` send a suggestion that jobs picks up.
+- **`/home/matt/apps/bix-infra/outbox/`** — drafts for Matt to pick up by hand.
+  Read it with `list_directory` / `read_file` as usual.
 
-Nothing else is writable. Read either place with `list_directory` / `read_file`
-as usual.
+Nothing else is writable.
 
 ## When to write
 
@@ -23,24 +25,28 @@ add your own tag.
 
 ## Todos
 
-Read `todos/GUIDE.md` once if you need the format; the tools write it for you.
-Project names are the file name without `.md` — check `list_directory` on
-`todos/` before inventing a new one (`bix-ai`, `infra`, `rageagain_channel`,
-`tour_tracker`, …). `ALL.md` is generated and can't be edited.
+Read them with `list_todos(project, include_done?)`: each item's id, state
+(not ready, ready to start, in progress, done, dismissed) and text. If it says
+the todo list can't be read, tell the user; don't treat that as "no todos".
+Use a project name that already has todos where one fits (`bix-ai`, `infra`,
+`rageagain_channel`, `tour_tracker`, …); `list_todos` names them when a
+project has none.
 
-- `add_todo(project, task, why?, notes?)` — one-line task under **Pending**.
-  Put the reasoning in `why`, constraints and gotchas in `notes`. It is
-  written as not ready (`- [0]`, `By: ai.Bix`); Matt marks it ready on the
-  jobs board before anyone works on it.
-- `add_plan(project, title, goal, steps, effort?)` — under **Plans**. Steps
-  should be specific enough (files, commands, decisions) to carry out in a
-  later session without re-explaining. Effort: small < 1 h, medium ≈ half a
-  day, large = several sessions.
-- `complete_todo(project, match)` — moves the one open task (not one in progress) whose title
-  contains `match` to **Done** with today's date. If it matches several, you
-  get the candidates back and nothing changes; retry with more of the title.
+- `add_todo(project, task, why?, notes?)` — a one-line task. Put the
+  reasoning in `why`, constraints and gotchas in `notes`. It arrives as not
+  ready, marked as from ai.Bix; Matt marks it ready before anyone works on it.
+- `add_plan(project, title, goal, steps, effort?)` — a todo whose text is the
+  title, with goal, effort and steps in its notes. Steps should be specific
+  enough (files, commands, decisions) to carry out in a later session without
+  re-explaining. Effort: small < 1 h, medium ≈ half a day, large = several
+  sessions.
+- `complete_todo(project, match)` — asks Matt to confirm that one open item is
+  done. It does **not** close it; tell the user Matt confirms it on the jobs
+  board. `match` is the item's id from `list_todos` or a piece of its text. It
+  refuses if that matches several items (retry with the id), or if the item is
+  in progress (an agent is working it and closes it when its PR merges).
 
-You can't edit or delete existing entries. If one is wrong, add a new todo
+You can't edit or delete existing items. If one is wrong, suggest a new todo
 saying so and tell the user.
 
 ## Outbox

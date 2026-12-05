@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Stdio MCP server for bix-ai (mode="pro"). Exposes the read-only filesystem
-+ memory tools with a path policy, plus the workspace writes (todos/ and
-outbox/, via workspace.py). Stdlib-only — it runs inside the `claude` CLI
-subprocess, not the FastAPI app. BIX_ACTOR (set per run by streaming/pro.py)
-names the model in each write's tag; the write tools' schemas mirror
++ memory tools with a path policy, plus the workspace tools (todo suggestions
+via the jobs inbox and export, and outbox/ drafts, all via workspace.py).
+Stdlib-only — it runs inside the `claude` CLI subprocess, not the FastAPI app. BIX_ACTOR (set per run by streaming/pro.py)
+names the model in each write's tag; the workspace tools' schemas mirror
 tools.TOOL_TABLE (tests/test_mcp.py keeps them in step).
 
 In an agent-mode chat, pro.py also sets BIX_AGENT_TOKEN: the agent tools are
@@ -100,14 +100,34 @@ TOOL_DEFS = [
         },
     },
     {
-        "name": "add_todo",
-        "description": "Add a pending task to a project's todo list (bix-infra/todos/<project>.md). Only when the user asks you to note, track or remember a task. Appends to the Pending section; never edits existing entries.",
+        "name": "list_todos",
+        "description": "List a project's todos from the jobs board, with each item's id and state. Open items only unless include_done is true. Use it to see what is tracked and to find the id complete_todo needs.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project": {
                     "type": "string",
-                    "description": "Todo file name without .md, e.g. 'bix-ai', 'infra', 'rageagain_channel'. A new name creates that project's file."
+                    "description": "Project name, e.g. 'bix-ai', 'infra', 'rageagain_channel'."
+                },
+                "include_done": {
+                    "type": "boolean",
+                    "description": "Also list done and dismissed items (default false)."
+                }
+            },
+            "required": [
+                "project"
+            ]
+        }
+    },
+    {
+        "name": "add_todo",
+        "description": "Suggest a new task for a project's todo list. Jobs adds it as not ready and Matt decides whether it goes ahead. Only when the user asks you to note, track or remember a task. You can't edit existing items.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project": {
+                    "type": "string",
+                    "description": "Project name, e.g. 'bix-ai', 'infra', 'rageagain_channel'. Prefer one list_todos already knows."
                 },
                 "task": {
                     "type": "string",
@@ -130,13 +150,13 @@ TOOL_DEFS = [
     },
     {
         "name": "add_plan",
-        "description": "Add an implementation plan to a project's todo file (its Plans section). Only when the user asks you to write a plan down. Steps should be specific enough to carry out in a later session without re-explanation.",
+        "description": "Suggest an implementation plan as a todo: the title becomes the todo, and the goal, effort and steps go into its notes. Only when the user asks you to write a plan down. Steps should be specific enough to carry out in a later session without re-explanation.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project": {
                     "type": "string",
-                    "description": "Todo file name without .md, e.g. 'bix-ai', 'infra', 'rageagain_channel'. A new name creates that project's file."
+                    "description": "Project name, e.g. 'bix-ai', 'infra', 'rageagain_channel'. Prefer one list_todos already knows."
                 },
                 "title": {
                     "type": "string",
@@ -173,17 +193,17 @@ TOOL_DEFS = [
     },
     {
         "name": "complete_todo",
-        "description": "Mark one pending task done: moves it from Pending to Done with today's date. Only when the user says the work is finished. `match` is a distinctive piece of the task's title; if it matches more than one open task, nothing changes and you get the candidates back.",
+        "description": "Suggest that one open todo is done. This doesn't close it: Matt confirms it on the jobs board. Only when the user says the work is finished. `match` is the item's id from list_todos, or a distinctive piece of its text; if it matches several items, or the item is in progress, nothing is sent and you're told why.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project": {
                     "type": "string",
-                    "description": "Todo file name without .md, e.g. 'bix-ai', 'infra', 'rageagain_channel'. A new name creates that project's file."
+                    "description": "Project name, e.g. 'bix-ai', 'infra', 'rageagain_channel'. Prefer one list_todos already knows."
                 },
                 "match": {
                     "type": "string",
-                    "description": "Text that appears in exactly one open task's title."
+                    "description": "The item's id, or text that appears in exactly one open item."
                 }
             },
             "required": [
@@ -289,6 +309,14 @@ def _execute(name: str, args: dict) -> dict:
             summary = m.get("summary", "")
             results.append(f"[{date}] {title}\n{summary}" if summary else f"[{date}] {title}")
         return _tool_ok("\n\n".join(results))
+
+    elif name == "list_todos":
+        try:
+            return _tool_ok(workspace.list_todos(args.get("project", ""), args.get("include_done", False)))
+        except workspace.TodosUnavailable as e:
+            return _tool_error(f"Can't read the todo list — {e}. Tell the user; don't assume there are no todos.")
+        except workspace.WorkspaceError as e:
+            return _tool_error(str(e))
 
     elif name in _WORKSPACE:
         try:

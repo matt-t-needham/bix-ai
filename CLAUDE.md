@@ -76,9 +76,11 @@ uvicorn main:app --reload --port 8000
 ## Invariants and gotchas
 
 - **One write path.** Outside its own `DATA_DIR` and `logs/`, bix-ai writes only via
-  `workspace.py` into `bix-infra/todos/` and `bix-infra/outbox/`. Never add a tool or
-  route that writes elsewhere, nor a general host write tool: Claude Code acts on
-  `todos/` as matt, so entries stay structured, capped and tagged `ai.Bix (<actor>)`.
+  `workspace.py`: todo suggestions into the jobs inbox (`TODOS_INBOX`) and drafts into
+  `bix-infra/outbox/`. Todos are read from the jobs export (`TODOS_EXPORT`); the file
+  shapes are the jobs contract, and jobs rejects anything else. A complete is a
+  suggestion Matt confirms, never a state change. Never add a tool or route that writes
+  elsewhere, nor a general host write tool; entries stay capped and tagged `ai.Bix (<actor>)`.
   Agent mode's `write_file`/`edit_file` only reach the sandboxed runner's clones under
   `/srv/bixagent`. Never weaken `fs_core.is_denied_path`.
 - **Model-attribution tags are never stored.** `convstate.tag_messages` prefixes sent
