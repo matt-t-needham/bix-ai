@@ -5,12 +5,12 @@
 #   runtime — the lean production image; depends on `test` via COPY --from so a
 #             normal `docker compose build ai-router` is forced to run the tests
 #             first. pytest is NOT present in the final image.
+#
+# The frontend (frontend/, phase 1b) will add a node stage that builds
+# frontend/dist; until then the app serves a "not built yet" placeholder.
 
 FROM python:3.12-slim AS base
 WORKDIR /app
-# git: hand-off reviews unpack the agent's bundle to diff it (handoff.py).
-RUN apt-get update && apt-get install -y --no-install-recommends git \
-    && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
 RUN pip install --no-cache-dir pip==26.2.2 && pip install --no-cache-dir -r requirements.txt
 COPY . .
@@ -36,4 +36,5 @@ ENV GIT_SHA=${GIT_SHA} \
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')" || exit 1
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+# One worker: Pro runs' MCP tokens live in this process (apptools._runs).
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
