@@ -165,6 +165,12 @@ version and its replies stay where they were (`active: false`).
                                    {"id": 14, "version": 2, "content": "…", …}]}
 ```
 
+`POST /api/messages/{id}/activate` (no body) → the message object. Makes that version
+of the message the one its lane's active path follows (with the replies that came after
+it on that branch), for the UI and for the model's context alike. The version switcher
+("‹ 2/3 ›") calls it. A later edit of the message makes its new version active again.
+`409` if the message is in a done thread.
+
 ## Anchors, threads, notes, bookmarks
 
 `POST /api/conversations/{id}/anchors`

@@ -7,7 +7,8 @@ version_group, same parent), so anchor offsets never drift.
 
 A lane is one linear conversation: the main thread (thread_id NULL) or one
 side thread. Within a lane, messages form a tree by parent_id; the active
-path follows the newest child at each step, which is the newest version.
+path follows the newest child at each step, which is the newest version,
+unless an older version was picked (`active_versions`, see `activate`).
 """
 import asyncio
 import sqlite3
@@ -106,6 +107,11 @@ CREATE TABLE IF NOT EXISTS spend (
     est_usd       REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS spend_ts ON spend(provider, ts);
+-- A version picked with the version switcher; no row means the newest.
+CREATE TABLE IF NOT EXISTS active_versions (
+    version_group INTEGER PRIMARY KEY,
+    message_id    INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE
+);
 """
 
 
@@ -234,19 +240,24 @@ def get_message(conn: sqlite3.Connection, message_id: int) -> dict:
 
 
 def active_path(conn: sqlite3.Connection, conv_id: int, thread_id: int | None) -> list[sqlite3.Row]:
-    """The lane's messages in order, following the newest child at each step."""
+    """The lane's messages in order, following at each step the picked
+    version if there is one, else the newest child."""
     rows = conn.execute(
         "SELECT * FROM messages WHERE conversation_id = ? AND thread_id IS ? ORDER BY id",
         (conv_id, thread_id)).fetchall()
+    picked = {r["message_id"] for r in conn.execute(
+        "SELECT v.message_id FROM active_versions v JOIN messages m ON m.id = v.message_id "
+        "WHERE m.conversation_id = ?", (conv_id,))}
     children: dict[int | None, list[sqlite3.Row]] = {}
     for r in rows:
         children.setdefault(r["parent_id"], []).append(r)
     path: list[sqlite3.Row] = []
     node: int | None = None
     while children.get(node):
-        newest = children[node][-1]
-        path.append(newest)
-        node = newest["id"]
+        kids = children[node]
+        step = next((k for k in kids if k["id"] in picked), kids[-1])
+        path.append(step)
+        node = step["id"]
     return path
 
 
@@ -301,6 +312,7 @@ def start_edit(conn: sqlite3.Connection, message_id: int, content: str,
         raise Invalid("Only your own messages can be edited")
     version = conn.execute("SELECT MAX(version) FROM messages WHERE version_group = ?",
                            (old["version_group"],)).fetchone()[0] + 1
+    conn.execute("DELETE FROM active_versions WHERE version_group = ?", (old["version_group"],))
     user_id = insert_message(conn, conv_id=old["conversation_id"], thread_id=old["thread_id"],
                              parent_id=old["parent_id"], role="user", content=content,
                              status="complete", version_group=old["version_group"],
@@ -325,6 +337,17 @@ def fail_interrupted(conn: sqlite3.Connection) -> int:
     cur = conn.execute("UPDATE messages SET status = 'error', error = 'interrupted by a restart' "
                        "WHERE status = 'streaming'")
     return cur.rowcount
+
+
+def activate(conn: sqlite3.Connection, message_id: int) -> dict:
+    """Make this version of a message the one its lane's active path follows
+    (with whatever came after it on that branch)."""
+    row = get_message_row(conn, message_id)
+    conn.execute("INSERT INTO active_versions (version_group, message_id) VALUES (?, ?) "
+                 "ON CONFLICT (version_group) DO UPDATE SET message_id = excluded.message_id",
+                 (row["version_group"], message_id))
+    touch_conversation(conn, row["conversation_id"])
+    return message_dict(conn, row)
 
 
 def versions(conn: sqlite3.Connection, message_id: int) -> dict:

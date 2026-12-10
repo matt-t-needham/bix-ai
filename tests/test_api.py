@@ -153,3 +153,25 @@ def test_internal_tool_routes_need_an_open_run_from_inside(api):
     finally:
         apptools.close_run(token)
     assert api.get("/internal/mcp/tools", headers={"x-bix-run-token": token}).status_code == 403
+
+
+def test_main_context_follows_the_activated_version(api, upstream):
+    conv = api.post("/api/conversations", json={}).json()
+    upstream.turns.append(ollama_text("reply to ONE"))
+    first = send(api, f"/api/conversations/{conv['id']}/messages", "question ONE")[0][1]
+    upstream.turns.append(ollama_text("reply to TWO"))
+    send(api, f"/api/messages/{first['id']}/edit", "question TWO")
+
+    assert api.post(f"/api/messages/{first['id']}/activate").status_code == 200
+    upstream.turns.append(ollama_text("next"))
+    send(api, f"/api/conversations/{conv['id']}/messages", "follow-up")
+    sent = str(upstream.requests[-1]["messages"])
+    assert "question ONE" in sent and "reply to ONE" in sent and "TWO" not in sent
+    main = [m["content"] for m in api.get(f"/api/conversations/{conv['id']}").json()["messages"]]
+    assert main == ["question ONE", "reply to ONE", "follow-up", "next"]
+
+    # A later edit makes its new version the active one again.
+    upstream.turns.append(ollama_text("reply to THREE"))
+    send(api, f"/api/messages/{first['id']}/edit", "question THREE")
+    main = [m["content"] for m in api.get(f"/api/conversations/{conv['id']}").json()["messages"]]
+    assert main == ["question THREE", "reply to THREE"]

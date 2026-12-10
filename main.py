@@ -312,6 +312,14 @@ async def edit_message(message_id: int, request: Request):
                                    reply_id=reply_id, mode=mode, model=model))
 
 
+@app.post("/api/messages/{message_id}/activate")
+async def activate_version(message_id: int):
+    old = await db.run(db.get_message_row, message_id)
+    if old["thread_id"] is not None and (await db.run(db.get_thread_row, old["thread_id"]))["status"] == "done":
+        raise db.Conflict("This thread is done")
+    return await db.run(db.activate, message_id)
+
+
 @app.get("/api/messages/{message_id}/versions")
 async def message_versions(message_id: int):
     return await db.run(db.versions, message_id)
