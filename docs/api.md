@@ -118,7 +118,7 @@ lines starting with `:` are keepalives (ignore them).
 | `text` | `{"text": "…"}` | answer delta; append in order |
 | `tool_call` | `{"id", "name", "input"}` | a tool ran (no tools in phase 1) |
 | `tool_result` | `{"id", "content", "is_error"}` | its result |
-| `usage` | `{"input_tokens", "output_tokens", "estimated": bool, "ttft_ms", "elapsed_ms"}` | once, near the end |
+| `usage` | `{"input_tokens", "output_tokens", "estimated": bool, "ttft_ms", "elapsed_ms"}` | once, near the end; `ttft_ms` is to the first answer text (thinking excluded) |
 | `error` | `{"message": "…", "quota": bool}` | the turn failed; `quota` = Pro subscription limit hit |
 | `done` | `{"user_message_id", "assistant_message_id", "status": "complete"|"error"}` | always last |
 
