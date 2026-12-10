@@ -12,3 +12,4 @@ logs/
 data/
 .claude/
 frontend/node_modules/
+frontend/dist/

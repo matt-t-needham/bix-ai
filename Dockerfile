@@ -1,13 +1,22 @@
 # Multi-stage build with a pre-deploy test gate.
 #
-#   base    — runtime deps + source (shared by test and runtime)
-#   test    — adds pytest and runs the suite; a failure here FAILS the build
-#   runtime — the lean production image; depends on `test` via COPY --from so a
-#             normal `docker compose build ai-router` is forced to run the tests
-#             first. pytest is NOT present in the final image.
-#
-# The frontend (frontend/, phase 1b) will add a node stage that builds
-# frontend/dist; until then the app serves a "not built yet" placeholder.
+#   frontend — typechecks, tests and builds frontend/ (Vite) into /fe/dist
+#   base     — runtime deps + source (shared by test and runtime)
+#   test     — adds pytest and runs the suite; a failure here FAILS the build.
+#              It also needs the frontend stage's marker, so `--target test`
+#              gates on both suites.
+#   runtime  — the lean production image; depends on `test` via COPY --from so a
+#              normal `docker compose build ai-router` is forced to run the tests
+#              first, and takes the built dist from `frontend`. pytest and node
+#              are NOT present in the final image.
+
+# ── Frontend ──────────────────────────────────────────────────────────────────
+FROM node:22-alpine AS frontend
+WORKDIR /fe
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run typecheck && npm test && npm run build && touch /fe/.frontend-passed
 
 FROM python:3.12-slim AS base
 WORKDIR /app
@@ -18,6 +27,7 @@ RUN mkdir -p logs data
 
 # ── Test gate ─────────────────────────────────────────────────────────────────
 FROM base AS test
+COPY --from=frontend /fe/.frontend-passed /app/.frontend-passed
 RUN pip install --no-cache-dir pytest==8.3.4
 RUN python -m pytest -q
 RUN touch /app/.tests-passed
@@ -27,6 +37,7 @@ FROM base AS runtime
 # This COPY makes `runtime` depend on `test`, so the build cannot succeed unless
 # the test stage (and therefore the suite) passed. The marker file is inert.
 COPY --from=test /app/.tests-passed /app/.tests-passed
+COPY --from=frontend /fe/dist /app/frontend/dist
 # Build identity for GET /version. Declared this late in the stage on purpose:
 # a new sha only invalidates these cheap trailing layers, never the pip/test ones.
 ARG GIT_SHA=unknown
