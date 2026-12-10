@@ -46,9 +46,20 @@ docker logs apps-ai-router-1 -f
 # access.allowed in-process rather than adding a bypass setting)
 DATA_DIR=/tmp/bixai/data OLLAMA_HOST=http://localhost:11434 \
   python -c "import access, uvicorn; access.allowed = lambda r: True; import main; uvicorn.run(main.app, port=8765)"
+
+# Frontend (no node on the host: run npm in a container, as UID 1000)
+docker run --rm -u 1000:1000 -e HOME=/tmp -v "$PWD/frontend:/w" -w /w node:22-alpine \
+  sh -c "npm ci && npm run typecheck && npm test && npm run build"   # → frontend/dist
 ```
 
-- The Docker build is a hard test gate: `runtime` depends on `test` via `COPY --from`.
+- The Docker build is a hard test gate: `runtime` depends on `test` via `COPY --from`,
+  and `test` depends on the `frontend` stage (typecheck, vitest, build).
+- Frontend map: `src/anchors/sourcemap.ts` (rendered text ↔ markdown-source offsets,
+  the part anchors depend on; its tests pin the rules), `anchors/dom.ts` (DOM selection
+  → source range), `Markdown.tsx` (renders the map, no raw HTML), `App.tsx` (state,
+  streaming), `Lane.tsx`, `Panels.tsx`, `Sidebar.tsx`. `public/bix.css` and
+  `public/favicon.svg` are copies of `bix/`'s: the CSP only allows same-origin styles
+  and images. Refresh them when the suite look changes.
 - The suite is fully offline: HTTP clients (`models.client_factory`) and the `claude`
   subprocess are faked. `tests/fixtures/events/*.json` are provider event goldens;
   regenerate (`RECORD_EVENTS=1`) only for an intended change.
