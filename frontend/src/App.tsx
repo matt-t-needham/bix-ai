@@ -34,7 +34,7 @@ export function App() {
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [convId, setConvId] = useState<number | null>(convFromPath);
   const [full, setFull] = useState<ConversationFull | null>(null);
-  const [choice, setChoice] = useState<Choice | null>(null);
+  const [draft, setDraft] = useState<Choice | null>(null);
   const [stack, setStack] = useState<Panel[]>([]);
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [live, setLive] = useState<Live>({ thinking: {}, status: {} });
@@ -81,6 +81,7 @@ export function App() {
 
   useEffect(() => {
     window.history.replaceState(null, "", convId === null ? "/" : `/c/${convId}`);
+    setDraft(null);
     setStack([]);
     setMenu(null);
     if (convId === null) {
@@ -91,15 +92,13 @@ export function App() {
     void reload(convId);
   }, [convId, reload]);
 
-  const convMode = full?.conversation.mode;
-  const convModel = full?.conversation.model;
-  useEffect(() => {
-    if (convMode && convModel) setChoice({ mode: convMode, model: convModel });
-  }, [convMode, convModel]);
-
-  useEffect(() => {
-    if (!choice && models) setChoice(models.default);
-  }, [choice, models]);
+  // The picker shows the open conversation's saved model; a new chat shows the
+  // pick made on it (draft) or the catalogue default; a chat still loading
+  // shows nothing. Derived rather than synced, so no earlier choice can leak.
+  const openConv = full !== null && full.conversation.id === convId ? full.conversation : null;
+  const choice: Choice | null = convId === null
+    ? draft ?? models?.default ?? null
+    : openConv && { mode: openConv.mode, model: openConv.model };
 
   // ── Streaming turns ──────────────────────────────────────────────────────
   const runTurn = useCallback(async (path: string, body: object, lane: Lane, conv: number) => {
@@ -356,13 +355,20 @@ export function App() {
     const mode = MODES.find((m) => m === raw);
     if (!mode) return;
     const next: Choice = { mode, model: rest.join("|") };
-    setChoice(next);
-    if (convId === null) return;
+    if (convId === null) {
+      setDraft(next);
+      return;
+    }
+    const id = convId;
+    const onConv = (f: (c: Conversation) => Conversation) =>
+      setFull((cur) => (cur && cur.conversation.id === id ? { ...cur, conversation: f(cur.conversation) } : cur));
+    onConv((c) => ({ ...c, ...next }));
     try {
-      const c = await api.patchConversation(convId, next);
-      setFull((cur) => cur && { ...cur, conversation: c });
+      const c = await api.patchConversation(id, next);
+      onConv(() => c);
     } catch (e) {
       fail(`Couldn't switch model: ${messageOf(e)}`);
+      await reload(id); // put the picker back to the saved model
     }
   };
 
@@ -440,8 +446,8 @@ function ModelPicker({ models, choice, onChange }: { models: ModelsCatalogue | n
   const value = choice ? `${choice.mode}|${choice.model}` : "";
   const known = groups.some((g) => g.items.some((i) => `${g.mode}|${i.id}` === value));
   return (
-    <select className="picker" aria-label="Model" value={value} onChange={(e) => onChange(e.target.value)}>
-      {!known && choice ? <option value={value}>{choice.model}</option> : null}
+    <select className="picker" aria-label="Model" value={value} disabled={!choice} onChange={(e) => onChange(e.target.value)}>
+      {!known ? <option value={value}>{choice ? choice.model : "…"}</option> : null}
       {groups.map((g) => (
         <optgroup key={g.mode} label={g.label}>
           {g.items.map((i) => <option key={i.id} value={`${g.mode}|${i.id}`}>{i.name}</option>)}
