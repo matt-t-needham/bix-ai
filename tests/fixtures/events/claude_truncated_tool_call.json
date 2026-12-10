@@ -1,0 +1,57 @@
+{
+  "events": [
+    {
+      "type": "TextDelta",
+      "text": "Writing it. "
+    },
+    {
+      "type": "ProviderError",
+      "message": "The reply hit the output-token limit in the middle of a tool call.",
+      "quota": false
+    }
+  ],
+  "requests": [
+    {
+      "model": "m",
+      "max_tokens": 1000,
+      "system": "SYS",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "stream": true,
+      "thinking": {
+        "type": "adaptive",
+        "display": "summarized"
+      },
+      "tools": [
+        {
+          "name": "read_file",
+          "description": "Read a file.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "list_directory",
+          "description": "List a directory.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

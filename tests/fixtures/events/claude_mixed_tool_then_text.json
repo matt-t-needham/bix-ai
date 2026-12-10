@@ -1,0 +1,168 @@
+{
+  "events": [
+    {
+      "type": "TextDelta",
+      "text": "Let me check. "
+    },
+    {
+      "type": "ToolCall",
+      "id": "toolu_1",
+      "name": "read_file",
+      "input": {
+        "path": "a.txt"
+      }
+    },
+    {
+      "type": "ToolResult",
+      "id": "toolu_1",
+      "content": "RESULT[read_file:{\"path\": \"a.txt\"}]",
+      "is_error": false
+    },
+    {
+      "type": "ThinkingDelta",
+      "text": "Hmm."
+    },
+    {
+      "type": "TextDelta",
+      "text": "done"
+    },
+    {
+      "type": "Usage",
+      "input_tokens": 42,
+      "output_tokens": 11,
+      "estimated": false
+    },
+    {
+      "type": "TurnEnd",
+      "stop": "end",
+      "tool_calls": [],
+      "assistant": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "Hmm.",
+            "signature": "sig"
+          },
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ]
+      }
+    }
+  ],
+  "requests": [
+    {
+      "model": "m",
+      "max_tokens": 1000,
+      "system": "SYS",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "stream": true,
+      "thinking": {
+        "type": "adaptive",
+        "display": "summarized"
+      },
+      "tools": [
+        {
+          "name": "read_file",
+          "description": "Read a file.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "list_directory",
+          "description": "List a directory.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "model": "m",
+      "max_tokens": 1000,
+      "system": "SYS",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Let me check. "
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_1",
+              "name": "read_file",
+              "input": {
+                "path": "a.txt"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_1",
+              "content": "RESULT[read_file:{\"path\": \"a.txt\"}]"
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "thinking": {
+        "type": "adaptive",
+        "display": "summarized"
+      },
+      "tools": [
+        {
+          "name": "read_file",
+          "description": "Read a file.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "list_directory",
+          "description": "List a directory.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

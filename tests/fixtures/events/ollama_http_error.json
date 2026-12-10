@@ -1,0 +1,28 @@
+{
+  "events": [
+    {
+      "type": "ProviderError",
+      "message": "Ollama: model not found",
+      "quota": false
+    }
+  ],
+  "requests": [
+    {
+      "model": "m",
+      "messages": [
+        {
+          "role": "system",
+          "content": "SYS"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    }
+  ]
+}

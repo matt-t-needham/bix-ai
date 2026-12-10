@@ -1,0 +1,10 @@
+{
+  "events": [
+    {
+      "type": "ProviderError",
+      "message": "api: RuntimeError: connection refused",
+      "quota": false
+    }
+  ],
+  "requests": []
+}

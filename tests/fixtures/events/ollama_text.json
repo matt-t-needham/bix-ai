@@ -1,0 +1,47 @@
+{
+  "events": [
+    {
+      "type": "TextDelta",
+      "text": "hi from local"
+    },
+    {
+      "type": "Usage",
+      "input_tokens": 19,
+      "output_tokens": 3,
+      "estimated": true
+    },
+    {
+      "type": "TurnEnd",
+      "stop": "end",
+      "tool_calls": [],
+      "assistant": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "hi from local"
+          }
+        ]
+      }
+    }
+  ],
+  "requests": [
+    {
+      "model": "m",
+      "messages": [
+        {
+          "role": "system",
+          "content": "SYS"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    }
+  ]
+}

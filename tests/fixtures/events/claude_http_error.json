@@ -1,0 +1,27 @@
+{
+  "events": [
+    {
+      "type": "ProviderError",
+      "message": "Anthropic: prompt is too long",
+      "quota": false
+    }
+  ],
+  "requests": [
+    {
+      "model": "m",
+      "max_tokens": 1000,
+      "system": "SYS",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "stream": true,
+      "thinking": {
+        "type": "adaptive",
+        "display": "summarized"
+      }
+    }
+  ]
+}
