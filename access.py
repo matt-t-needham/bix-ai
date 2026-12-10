@@ -1,9 +1,8 @@
-"""Cloudflare Access checks for the routes that reach the agent runner.
+"""Cloudflare Access check for every mutating /api route (main.py's gate).
 
-Agent-mode chats and command approvals end in a shell in the runner's sandbox,
-so they don't rely on Access sitting in front: any container on the bix
-network can reach ai-router directly and set any header. Same check as
-rss_feed's auth.access_verified."""
+The app doesn't rely on Access sitting in front: any container on the bix
+network can reach ai-router directly and set any header, so the JWT itself is
+verified. Same check as rss_feed's auth.access_verified."""
 import logging
 
 import jwt

@@ -1,0 +1,51 @@
+{
+  "events": [
+    {
+      "type": "ThinkingDelta",
+      "text": "thinking it over"
+    },
+    {
+      "type": "TextDelta",
+      "text": "answer"
+    },
+    {
+      "type": "Usage",
+      "input_tokens": 50,
+      "output_tokens": 7,
+      "estimated": false
+    },
+    {
+      "type": "TurnEnd",
+      "stop": "end",
+      "tool_calls": [],
+      "assistant": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "answer"
+          }
+        ]
+      }
+    }
+  ],
+  "requests": [
+    {
+      "model": "m",
+      "messages": [
+        {
+          "role": "system",
+          "content": "SYS"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    }
+  ]
+}

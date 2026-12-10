@@ -1,112 +1,142 @@
-"""context.py: per-turn context assembly for server-owned conversations.
-
-Pins: budget cut-off keeps the newest turns verbatim, the summary accretes
-(never re-summarised), a bigger budget later never re-summarises, blob
-pointers folded out of the tail are re-listed, and a failed summary call
-fails open (nothing dropped, stats say so)."""
-import asyncio
+"""Context assembly: what the model sees on each kind of turn (the rules in
+context.py's docstring), built on a real SQLite file."""
+import pytest
 
 import context
-from strategy import BLOB_MARKER
+import db
 
 
-def run(coro):
-    return asyncio.run(coro)
+@pytest.fixture
+def conn():
+    c = db.connect()
+    yield c
+    c.close()
 
 
-def _turn(i, size=4000):
-    return [{"role": "user", "content": f"q{i} " + "x" * size},
-            {"role": "assistant", "content": f"a{i} " + "y" * size}]
+def turn(conn, conv, thread, question, answer):
+    u, a = db.start_turn(conn, conv, thread, question, "local", "m")
+    db.finish_message(conn, a, content=answer, status="complete", error=None,
+                      input_tokens=0, output_tokens=1, estimated=True)
+    return u, a
 
 
-def _conv(n=6, size=4000):
-    msgs = []
-    for i in range(n):
-        msgs += _turn(i, size)
-    return msgs
+def anchor(conn, conv, message_id, quote, kind="thread", body=None):
+    text = db.get_message_row(conn, message_id)["content"]
+    start = text.index(quote)
+    return db.create_anchor(conn, conv, message_id=message_id, kind=kind, start=start,
+                            end=start + len(quote), quote=quote, body=body)
 
 
-async def fake_summarise(transcript):
-    return f"SUMMARY({len(transcript)})"
+def thread_on(conn, conv, message_id, quote):
+    return anchor(conn, conv, message_id, quote)["thread"]["id"]
 
 
-async def failing_summarise(transcript):
-    raise RuntimeError("provider down")
+def everything(ctx):
+    return ctx.system + "\n".join(m["content"] for m in ctx.messages)
 
 
-def test_cut_keeps_newest_turns_within_budget():
-    msgs = _conv(6)                      # each turn ≈ 2000 tokens
-    assert context.cut_for_budget(msgs, 100_000) == 0
-    cut = context.cut_for_budget(msgs, 5000)
-    assert cut == 8                      # last two turns (4 msgs) fit
-    assert context.cut_for_budget(msgs, 10) == 10   # always at least the newest turn
+def test_thread_turn_sees_main_only_up_to_its_anchor(conn):
+    conv = db.create_conversation(conn, "local", "m")["id"]
+    _, a1 = turn(conn, conv, None, "q1", "answer ALPHA")
+    turn(conn, conv, None, "later question", "later answer")
+    t = thread_on(conn, conv, a1, "ALPHA")
+    turn(conn, conv, t, "why alpha?", "because")
+    db.start_turn(conn, conv, t, "and then?", "local", "m")
+
+    msgs = context.thread_context(conn, t).messages
+    seen = everything(context.thread_context(conn, t))
+    assert "answer ALPHA" in seen and "> ALPHA" in seen and "why alpha?" in seen
+    assert "later question" not in seen and "later answer" not in seen
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user", "assistant", "user"]
+    assert msgs[-1]["content"] == "and then?"
 
 
-def test_cut_treats_tool_result_turns_as_continuations():
-    msgs = [
-        {"role": "user", "content": "q0"},
-        {"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "read_file", "input": {}}]},
-        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "r"}]},
-        {"role": "assistant", "content": "a0"},
-        {"role": "user", "content": "q1"},
-        {"role": "assistant", "content": "a1"},
-    ]
-    assert context.turn_starts(msgs) == [0, 4]
+def test_done_thread_folds_in_at_its_fold_point_and_not_before(conn):
+    conv = db.create_conversation(conn, "local", "m")["id"]
+    _, a1 = turn(conn, conv, None, "q1", "answer ALPHA BETA")
+    t = thread_on(conn, conv, a1, "ALPHA")
+    turn(conn, conv, t, "thread question", "thread answer")
+    turn(conn, conv, None, "q2", "a2")
+    db.mark_done(conn, t, "SUMMARY-X")          # folds after a2, the newest main message
+    db.start_turn(conn, conv, None, "q3", "local", "m")
+
+    msgs = context.main_context(conn, conv).messages
+    assert [m["content"] for m in msgs[:4]] == ["q1", "answer ALPHA BETA", "q2", "a2"]
+    fold = msgs[4]["content"]
+    assert fold.index("thread question") < fold.index("thread answer") < fold.index("SUMMARY-X")
+    assert fold.endswith("q3") and "> ALPHA" in fold
+
+    # A thread anchored before the fold point doesn't see the folded thread.
+    t2 = thread_on(conn, conv, a1, "BETA")
+    db.start_turn(conn, conv, t2, "other", "local", "m")
+    seen = everything(context.thread_context(conn, t2))
+    assert "thread answer" not in seen and "SUMMARY-X" not in seen
 
 
-def test_assemble_summarises_once_and_accretes():
-    msgs = _conv(6)
-    sent, summary, st = run(context.assemble(msgs, None, 5000, fake_summarise))
-    assert st["summarised"] == 1 and st["summary_failed"] == 0
-    assert summary["through"] == 8
-    assert st["folded_messages"] == 8 and st["sent_messages"] == 4
-    assert sent[0]["content"].startswith(context.CONTEXT_MARKER)
-    assert sent[1]["content"] == context.ACK_TEXT
-    assert sent[2:] == msgs[8:]          # tail byte-identical
+def test_notes_and_bookmarks_never_reach_the_model(conn):
+    conv = db.create_conversation(conn, "local", "m")["id"]
+    _, a1 = turn(conn, conv, None, "q1", "answer ALPHA BETA")
+    anchor(conn, conv, a1, "ALPHA", kind="note", body="SECRET-NOTE")
+    anchor(conn, conv, a1, "BETA", kind="bookmark")
+    t = thread_on(conn, conv, a1, "ALPHA BETA")
+    db.start_turn(conn, conv, t, "thread q", "local", "m")
+    db.start_turn(conn, conv, None, "q2", "local", "m")
 
-    # Grow by one turn: the old body is carried forward, only the new turn
-    # is summarised, previous SUMMARY text is still there verbatim.
-    msgs2 = msgs + _turn(6)
-    sent2, summary2, st2 = run(context.assemble(msgs2, summary, 5000, fake_summarise))
-    assert st2["summarised"] == 1
-    assert summary2["text"].startswith(summary["text"])
-    assert summary2["text"].count("SUMMARY") == 2
-    assert summary2["through"] == 10
-
-    # A larger budget later (switching to a cloud model) never re-summarises
-    # and sends the tail from where the summary ends.
-    sent3, summary3, st3 = run(context.assemble(msgs2, summary2, 1_000_000, fake_summarise))
-    assert st3["summarised"] == 0 and summary3 == summary2
-    assert sent3[2:] == msgs2[10:]
+    for ctx in (context.main_context(conn, conv), context.thread_context(conn, t)):
+        assert "SECRET-NOTE" not in everything(ctx)
 
 
-def test_assemble_everything_fits_sends_verbatim_no_summary():
-    msgs = _conv(2)
-    sent, summary, st = run(context.assemble(msgs, None, 1_000_000, fake_summarise))
-    assert sent == msgs and summary["through"] == 0 and st["folded_messages"] == 0
+def test_compaction_replaces_covered_turns_with_its_summary(conn):
+    conv = db.create_conversation(conn, "local", "m")["id"]
+    _, a1 = turn(conn, conv, None, "old q", "old a")
+    turn(conn, conv, None, "new q", "new a")
+    conn.execute("INSERT INTO compactions (conversation_id, last_message_id, summary, created_at) "
+                 "VALUES (?, ?, ?, ?)", (conv, a1, "EARLIER-SUMMARY", db.now()))
+    db.start_turn(conn, conv, None, "q3", "local", "m")
+
+    msgs = context.main_context(conn, conv).messages
+    assert "EARLIER-SUMMARY" in msgs[0]["content"] and msgs[0]["content"].endswith("new q")
+    assert "old q" not in everything(context.main_context(conn, conv))
+    assert [m["content"] for m in msgs[1:]] == ["new a", "q3"]
 
 
-def test_assemble_fails_open_when_summary_fails():
-    msgs = _conv(6)
-    sent, summary, st = run(context.assemble(msgs, None, 5000, failing_summarise))
-    assert st["summary_failed"] == 1 and st["summarised"] == 0
-    assert sent == msgs                   # nothing dropped
-    assert summary["through"] == 0
+def test_edit_makes_a_new_version_and_anchors_stay_on_the_old_one(conn):
+    conv = db.create_conversation(conn, "local", "m")["id"]
+    q1, a1 = turn(conn, conv, None, "first try", "reply ALPHA")
+    t = thread_on(conn, conv, a1, "ALPHA")
+    turn(conn, conv, t, "thread q", "thread a")
+    anchor(conn, conv, a1, "reply", kind="note", body="n")
+
+    q1b, a1b = db.start_edit(conn, q1, "second try", "local", "m")
+    db.finish_message(conn, a1b, content="new reply", status="complete", error=None,
+                      input_tokens=0, output_tokens=1, estimated=True)
+
+    full = db.conversation_full(conn, conv)
+    main_ids = [m["id"] for m in full["messages"] if m["thread_id"] is None]
+    assert main_ids == [q1b, a1b]
+    assert {a["message_id"] for a in full["anchors"]} == {a1}
+    assert all(a["active"] is False for a in full["anchors"])
+    assert [v["id"] for v in db.versions(conn, q1b)["versions"]] == [q1, q1b]
+
+    db.start_turn(conn, conv, None, "next", "local", "m")
+    main_seen = everything(context.main_context(conn, conv))
+    assert "second try" in main_seen and "first try" not in main_seen
+    # The old thread still talks about the old version.
+    db.start_turn(conn, conv, t, "more", "local", "m")
+    thread_seen = everything(context.thread_context(conn, t))
+    assert "reply ALPHA" in thread_seen and "second try" not in thread_seen
 
 
-def test_folded_blob_pointers_are_relisted():
-    h = "a" * 64
-    msgs = [{"role": "user", "content": f"{BLOB_MARKER} {h}]\nexcerpt"},
-            {"role": "assistant", "content": "ok " + "z" * 9000}] + _conv(3)
-    sent, summary, st = run(context.assemble(msgs, None, 3000, fake_summarise))
-    assert st["folded_messages"] > 0
-    assert h in sent[0]["content"]
+def test_nested_thread_sees_its_parent_only_up_to_its_anchor(conn):
+    conv = db.create_conversation(conn, "local", "m")["id"]
+    _, a1 = turn(conn, conv, None, "q1", "answer ALPHA")
+    t1 = thread_on(conn, conv, a1, "ALPHA")
+    _, t1a1 = turn(conn, conv, t1, "t1 first", "t1 reply GAMMA")
+    turn(conn, conv, t1, "t1 second", "t1 later")
+    t2 = thread_on(conn, conv, t1a1, "GAMMA")
+    db.start_turn(conn, conv, t2, "t2 question", "local", "m")
 
-
-def test_transcript_renders_tool_turns_compactly():
-    msgs = [
-        {"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "read_file", "input": {"path": "/x"}}]},
-        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "hello"}]},
-    ]
-    doc = context.render_transcript(msgs)
-    assert "called tool read_file" in doc and "tool result, 5 chars" in doc
+    seen = everything(context.thread_context(conn, t2))
+    assert seen.index("answer ALPHA") < seen.index("t1 reply GAMMA") < seen.index("> GAMMA") \
+        < seen.index("t2 question")
+    assert "t1 second" not in seen and "t1 later" not in seen

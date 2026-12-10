@@ -1,0 +1,55 @@
+{
+  "events": [
+    {
+      "type": "ThinkingDelta",
+      "text": "Hmm."
+    },
+    {
+      "type": "TextDelta",
+      "text": "hello there"
+    },
+    {
+      "type": "Usage",
+      "input_tokens": 10,
+      "output_tokens": 4,
+      "estimated": false
+    },
+    {
+      "type": "TurnEnd",
+      "stop": "end",
+      "tool_calls": [],
+      "assistant": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "Hmm.",
+            "signature": "sig"
+          },
+          {
+            "type": "text",
+            "text": "hello there"
+          }
+        ]
+      }
+    }
+  ],
+  "requests": [
+    {
+      "model": "m",
+      "max_tokens": 1000,
+      "system": "SYS",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "stream": true,
+      "thinking": {
+        "type": "adaptive",
+        "display": "summarized"
+      }
+    }
+  ]
+}

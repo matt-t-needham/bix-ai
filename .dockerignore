@@ -10,3 +10,6 @@ __pycache__
 # against it as a pre-deploy gate. pytest itself stays out of the runtime image.
 logs/
 data/
+.claude/
+frontend/node_modules/
+frontend/dist/
