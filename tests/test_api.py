@@ -80,6 +80,17 @@ def test_main_thread_side_thread_and_fold_back(api, upstream):
     assert spend == 4   # three replies and one summary
 
 
+def test_title_is_plain_text_cut_on_a_word_boundary(api, upstream):
+    conv = api.post("/api/conversations", json={}).json()
+    upstream.turns.append(ollama_text("ok"))
+    # Plain text is 81 chars and the 79-char cut lands inside "planters".
+    send(api, f"/api/conversations/{conv['id']}/messages",
+         "\n## Put each herb name in **bold**, link [Basil](https://example.com/basil) and quote "
+         "`sage` for the windowsill planters\nSecond line")
+    title = api.get(f"/api/conversations/{conv['id']}").json()["conversation"]["title"]
+    assert title == "Put each herb name in bold, link Basil and quote sage for the windowsill…"
+
+
 def test_a_failed_summary_leaves_the_thread_open(api, upstream):
     conv = api.post("/api/conversations", json={}).json()
     upstream.turns.append(ollama_text("Answer ALPHA."))

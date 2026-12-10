@@ -6,6 +6,7 @@ login (access.py). frontend/dist, when built, is served at /.
 """
 import logging
 import logging.handlers
+import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -258,9 +259,43 @@ async def put_draft(conv_id: int, request: Request):
 
 # ── Messages ──────────────────────────────────────────────────────────────────
 
+_TITLE_MAX = 80
+_LINE_MARKERS = re.compile(r"^\s*(?:#{1,6}\s+|(?:>\s*)+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)")
+_INLINE = [
+    (re.compile(r"!?\[([^\]]*)\]\([^)]*\)"), r"\1"),                        # links, images → text
+    (re.compile(r"<(https?://[^>\s]+)>"), r"\1"),                           # autolinks
+    (re.compile(r"`+([^`]*)`+"), r"\1"),                                    # inline code
+    (re.compile(r"(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1"), r"\2"),               # strong, strikethrough
+    (re.compile(r"(?<![\w*])([*_])(?=\S)(.+?)(?<=\S)\1(?![\w*])"), r"\2"),  # emphasis
+    (re.compile(r"\*\*|__|~~|`"), ""),                                      # unpaired leftovers
+]
+_ESCAPABLE = "\\`*_{}[]()#+-.!>~|"
+_ESCAPE = re.compile(r"\\([" + re.escape(_ESCAPABLE) + r"])")
+_HELD = 0xE000   # private-use code points hold escaped characters out of the inline passes
+
+
+def _plain(line: str) -> str:
+    """One Markdown line as plain text: block markers and inline syntax removed."""
+    if re.match(r"^\s*(?:```|~~~|(?:[-*_]\s*){3,}$)", line):
+        return ""   # code fence or thematic break: no text of its own
+    text = _LINE_MARKERS.sub("", line, count=1)
+    text = _ESCAPE.sub(lambda m: chr(_HELD + _ESCAPABLE.index(m[1])), text)
+    for pattern, repl in _INLINE:
+        text = pattern.sub(repl, text)
+    text = "".join(_ESCAPABLE[ord(c) - _HELD] if _HELD <= ord(c) < _HELD + len(_ESCAPABLE) else c
+                   for c in text)
+    return " ".join(text.split())
+
+
 def _title_from(content: str) -> str:
-    first = content.strip().splitlines()[0] if content.strip() else ""
-    return first[:80]
+    """The first non-empty line as plain text, cut on a word boundary (docs/api.md)."""
+    text = next((t for t in map(_plain, content.splitlines()) if t), "")
+    if len(text) <= _TITLE_MAX:
+        return text
+    cut = text[:_TITLE_MAX - 1]   # room for the ellipsis
+    if not text[_TITLE_MAX - 1].isspace() and " " in cut:
+        cut = cut[:cut.rindex(" ")]   # drop the partial word
+    return cut.rstrip(" ,;:-") + "…"
 
 
 @app.post("/api/conversations/{conv_id}/messages")

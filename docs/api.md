@@ -49,7 +49,9 @@ the static fallback. `default` is local-first.
 
 `POST /api/conversations` body `{"title"?: str, "mode"?: str, "model"?: str}` → `201` the
 conversation object. Missing mode/model take the default. A new conversation's title is
-`""`; the first main-thread message sets it to the message's first line (≤ 80 chars).
+`""`; the first main-thread message sets it to the message's first non-empty line as plain
+text (Markdown syntax stripped, links reduced to their text), cut on a word boundary with
+`…` when longer than 80 chars.
 
 `PATCH /api/conversations/{id}` body any of `{"title", "mode", "model"}` → the conversation.
 
