@@ -98,11 +98,17 @@ class ProProvider:
 
     async def _run(self, prompt: str, model: str, system: str, token: str) -> AsyncIterator[Event]:
         env = {k: v for k, v in os.environ.items() if k not in _STRIPPED_ENV}
-        proc = await self.spawn(
-            *self.command(model, system, token),
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE, env=env,
-            limit=2**22)  # 4 MB lines: one stream-json event can be large
+        try:
+            proc = await self.spawn(
+                *self.command(model, system, token),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE, env=env,
+                limit=2**22)  # 4 MB lines: one stream-json event can be large
+        except FileNotFoundError:
+            log.error("pro: the claude CLI was not found (CLAUDE_BIN=%s)", config.CLAUDE_BIN)
+            yield ProviderError(f"Pro mode is unavailable: the claude CLI isn't installed here "
+                                f"({config.CLAUDE_BIN}).")
+            return
         stderr_task = asyncio.ensure_future(proc.stderr.read())
         text_parts: list[str] = []
         partial_text = partial_thinking = False
