@@ -286,6 +286,7 @@ textarea.note {
   font-size: 0.9rem;
 }
 .toast span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .linkish, .versions button { min-height: 44px; min-width: 44px; } }
 .quoted.md { white-space: normal; }
 .quoted.md > :last-child, .quoted.md li > p:last-child { margin-bottom: 0; }
 
