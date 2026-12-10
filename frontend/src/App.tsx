@@ -14,7 +14,7 @@ import { PanelStack } from "./Panels";
 import { SelectionMenu, type MenuState } from "./SelectionMenu";
 import { Sidebar } from "./Sidebar";
 import {
-  Ctx, laneKey, laneOfMessage, patchMessage, threadChain, threadOfAnchor, useStickToBottom, withMessage,
+  Ctx, laneKey, laneOfMessage, needsDot, patchMessage, threadChain, threadOfAnchor, useStickToBottom, withMessage,
   type Actions, type AppState, type Lane, type Live, type Panel,
 } from "./state";
 
@@ -406,7 +406,7 @@ export function App() {
           </header>
           <div className="scroll" ref={scrollRef}>
             <div className="column">
-              <h1 className="bix-title conv-title">{title}<i className="bix-dot">.</i></h1>
+              <h1 className="bix-title conv-title">{title}{needsDot(title) && <i className="bix-dot">.</i>}</h1>
               {full ? <Messages lane={null} /> : null}
               {full && mainMessages.length === 0 ? <p className="hint">Ask anything. Select text in a reply to thread, note or bookmark it.</p> : null}
             </div>

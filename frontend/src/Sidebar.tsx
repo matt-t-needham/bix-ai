@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import type { Anchor, Conversation, Thread } from "./api";
 import { Status } from "./Panels";
-import { short, useApp } from "./state";
+import { needsDot, short, shortQuote, useApp } from "./state";
 
 interface Props {
   level: 1 | 2;
@@ -60,9 +60,10 @@ function InThisChat() {
       .flatMap((t) => [<ThreadRow key={t.id} t={t} anchor={byId.get(t.anchor_id)} depth={depth} />, ...threadRows(t.id, depth + 1)]);
   const threads = threadRows(null, 0);
 
+  const title = full.conversation.title || "Untitled";
   return (
     <>
-      <p className="side-convo">{full.conversation.title || "Untitled"}<i className="bix-dot">.</i></p>
+      <p className="side-convo">{title}{needsDot(title) && <i className="bix-dot">.</i>}</p>
       <section>
         <h3 className="bix-label">Threads</h3>
         {threads.length ? threads : <p className="hint">Select text in a reply to start one.</p>}
@@ -72,7 +73,7 @@ function InThisChat() {
         {notes.length ? notes.map((a) => (
           <button key={a.id} className="side-item" onClick={() => actions.openAnchor(a.id, { scroll: true })}>
             <span className="side-title">{short(a.body || "(empty note)", 60)}</span>
-            <span className="side-sub">“{short(a.quote, 60)}”</span>
+            <span className="side-sub">“{shortQuote(a.quote, 60)}”</span>
           </button>
         )) : <p className="hint">None yet.</p>}
       </section>
@@ -88,7 +89,7 @@ function ThreadRow({ t, anchor, depth }: { t: Thread; anchor: Anchor | undefined
   const { actions } = useApp();
   return (
     <button className="side-item" style={{ paddingLeft: `${12 + depth * 14}px` }} onClick={() => anchor && actions.openAnchor(anchor.id, { scroll: true })}>
-      <span className="side-title">“{short(anchor?.quote ?? "", 60)}”</span>
+      <span className="side-title">“{shortQuote(anchor?.quote ?? "", 60)}”</span>
       <span className="side-sub"><Status status={t.status} />{t.summary ? ` · ${short(t.summary, 50)}` : ""}</span>
     </button>
   );
@@ -99,7 +100,7 @@ function BookmarkRow({ a }: { a: Anchor }) {
   return (
     <div className="side-row">
       <button className="side-item" onClick={() => actions.openAnchor(a.id, { scroll: true })}>
-        <span className="side-title">“{short(a.quote, 70)}”</span>
+        <span className="side-title">“{shortQuote(a.quote, 70)}”</span>
       </button>
       <button className="linkish remove" aria-label="Remove bookmark" onClick={() => void actions.deleteAnchor(a.id)}>Remove</button>
     </div>

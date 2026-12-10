@@ -126,3 +126,17 @@ export function short(text: string, n = 80): string {
   const one = text.replace(/\s+/g, " ").trim();
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 }
+
+/** A quoted passage for a list row: inline markdown delimiters dropped
+ *  (links keep their text). The stored quote stays exact; this is display only. */
+export function shortQuote(text: string, n = 80): string {
+  const plain = text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|~~|\*|`)/g, "");
+  return short(plain, n);
+}
+
+/** The design system's accent "." after a title, unless it already ends in punctuation. */
+export function needsDot(title: string): boolean {
+  return !/[.…!?:;]$/.test(title.trim());
+}
