@@ -19,15 +19,21 @@ function Quoted({ anchor }: { anchor: Anchor }) {
   );
 }
 
+/** Back-strips shown at most; deeper panels sit wholly under the oldest strip. */
+const MAX_STRIPS = 4;
+
 export function PanelStack({ stack }: { stack: Panel[] }) {
   const { actions } = useApp();
+  const strips = Math.min(stack.length - 1, MAX_STRIPS);
   return (
     <>
       {stack.map((p, i) => (
         <section
           key={p.kind === "thread" ? `t${p.threadId}` : `n${p.anchorId}`}
           className={`panel${i === stack.length - 1 ? " is-top" : " under"}`}
-          data-depth={Math.min(stack.length - 1 - i, 4)}
+          // Strips this panel's left edge sits in from the stack's left edge:
+          // the oldest panel shown is 0, the top one `strips`.
+          data-inset={strips - Math.min(stack.length - 1 - i, strips)}
           aria-label={p.kind === "thread" ? "Thread" : "Note"}
           onClick={i === stack.length - 1 ? undefined : () => actions.popTo(i + 1)}
         >

@@ -245,13 +245,15 @@ textarea.note {
   }
   .panel.under { display: flex; cursor: pointer; }
   .panel.under > * { pointer-events: none; }
-  /* Each nested panel sits 32px further left over the one it came from;
-     the strip left showing on the right is the way back to it. */
-  .panel[data-depth="1"] { right: 32px; }
-  .panel[data-depth="2"] { right: 64px; }
-  .panel[data-depth="3"] { right: 96px; }
-  .panel[data-depth="4"] { right: 128px; }
-  .panel.is-top { right: 0; }
+  /* The stack is --panel-w wide however deep it gets. Each nested panel
+     starts 32px further in than the one it came from, leaving a strip of
+     each earlier panel on its left: the way back to it. */
+  .panel[data-inset="1"] { width: calc(var(--panel-w) - 32px); }
+  .panel[data-inset="2"] { width: calc(var(--panel-w) - 64px); }
+  .panel[data-inset="3"] { width: calc(var(--panel-w) - 96px); }
+  .panel[data-inset="4"] { width: calc(var(--panel-w) - 128px); }
+  /* ≥ 1200px the main column narrows to the space left of the stack;
+     900-1200px the stack overlays it. */
   @media (min-width: 1200px) {
     .app[data-panels="1"] .main { padding-right: var(--panel-w); }
   }
