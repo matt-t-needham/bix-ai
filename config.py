@@ -8,9 +8,9 @@ ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
 # Bare Ollama host (no path). Every Ollama call derives its URL from this one knob.
 OLLAMA_HOST          = os.environ.get("OLLAMA_HOST", "http://host.docker.internal:11434")
-OLLAMA_DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "gemma4:26b")
+OLLAMA_DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "qwen4:35b-a3b")
 # Offered when Ollama can't be asked what's installed.
-OLLAMA_FALLBACK_MODELS = [OLLAMA_DEFAULT_MODEL, "qwen3.5:9b"]
+OLLAMA_FALLBACK_MODELS = [OLLAMA_DEFAULT_MODEL]
 
 # Local-first: a new conversation starts on the local model.
 DEFAULT_MODE  = "local"
