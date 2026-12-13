@@ -24,8 +24,8 @@ Conventions:
 
 ```json
 {
-  "default": {"mode": "local", "model": "gemma4:26b"},
-  "local":      {"ok": true, "models": [{"name": "gemma4:26b", "loaded": true}]},
+  "default": {"mode": "local", "model": "qwen4:35b-a3b"},
+  "local":      {"ok": true, "models": [{"name": "qwen4:35b-a3b", "loaded": true}]},
   "pro":        {"models": [{"id": "claude-opus-5-5", "name": "Opus 5.5"}]},
   "api":        {"configured": true, "models": [{"id": "claude-opus-5-5", "name": "Opus 5.5"}]},
   "openrouter": {"configured": true, "source": "live", "default": "qwen/qwen3-coder",
@@ -43,7 +43,7 @@ the static fallback. `default` is local-first.
 `GET /api/conversations` → newest first.
 
 ```json
-{"conversations": [{"id": 3, "title": "Garden plan", "mode": "local", "model": "gemma4:26b",
+{"conversations": [{"id": 3, "title": "Garden plan", "mode": "local", "model": "qwen4:35b-a3b",
                     "created_at": "…", "updated_at": "…"}]}
 ```
 
@@ -63,7 +63,7 @@ text (Markdown syntax stripped, links reduced to their text), cut on a word boun
 
 ```json
 {
-  "conversation": {"id": 3, "title": "Garden plan", "mode": "local", "model": "gemma4:26b",
+  "conversation": {"id": 3, "title": "Garden plan", "mode": "local", "model": "qwen4:35b-a3b",
                    "created_at": "…", "updated_at": "…"},
   "messages": [
     {"id": 10, "thread_id": null, "parent_id": null, "role": "user",
@@ -71,7 +71,7 @@ text (Markdown syntax stripped, links reduced to their text), cut on a word boun
      "version_group": 10, "version": 1, "version_count": 2,
      "status": "complete", "error": null, "usage": null, "created_at": "…"},
     {"id": 11, "thread_id": null, "parent_id": 10, "role": "assistant",
-     "content": "Tomatoes and **basil**.", "mode": "local", "model": "gemma4:26b",
+     "content": "Tomatoes and **basil**.", "mode": "local", "model": "qwen4:35b-a3b",
      "version_group": 11, "version": 1, "version_count": 1,
      "status": "complete", "error": null,
      "usage": {"input_tokens": 0, "output_tokens": 6, "estimated": true}, "created_at": "…"}
@@ -115,7 +115,7 @@ lines starting with `:` are keepalives (ignore them).
 |---|---|---|
 | `user_message` | message object (above) | first |
 | `assistant_message` | message object, `status: "streaming"`, empty `content` | second |
-| `status` | `{"message": "gemma4:26b evaluating prompt… 12s"}` | slow-model heartbeat, any time |
+| `status` | `{"message": "qwen4:35b-a3b evaluating prompt… 12s"}` | slow-model heartbeat, any time |
 | `thinking` | `{"text": "…"}` | reasoning delta (models that stream it) |
 | `text` | `{"text": "…"}` | answer delta; append in order |
 | `tool_call` | `{"id", "name", "input"}` | a tool ran (no tools in phase 1) |
@@ -223,7 +223,7 @@ back in `GET /api/conversations/{id}`. Sending a message clears that lane's draf
 call, component `turn`, so the metrics dashboard can chart it:
 
 ```
-2026-12-10 08:00:04,123 INFO turn kind=main conv=3 thread=- msg=13 mode=local model=gemma4:26b status=complete in=0 out=5 est=1 ttft_ms=900 elapsed_ms=4100 usd=0.000000
+2026-12-10 08:00:04,123 INFO turn kind=main conv=3 thread=- msg=13 mode=local model=qwen4:35b-a3b status=complete in=0 out=5 est=1 ttft_ms=900 elapsed_ms=4100 usd=0.000000
 2026-12-10 08:01:10,002 ERROR turn kind=thread conv=3 thread=2 msg=15 mode=pro model=claude-sonnet-5-5 status=error in=0 out=0 est=0 ttft_ms=0 elapsed_ms=2200 usd=0.000000 err="usage limit reached"
 ```
 
