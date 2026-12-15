@@ -31,6 +31,8 @@ anchored to the exact text they came from. Models: local Ollama (the default), C
 - `apptools.py`: app tools, defined once (none in phase 1). Pro reaches them through
   `bix_mcp.py`, an MCP forwarder to `/internal/mcp/*` with a per-run token.
 - `main.py`: routes; serves `frontend/dist` when it exists.
+- `evals/`: on-demand evals for the coming agents feature (`evals/README.md`). They use the
+  Claude subscription; never run them from the Docker build or the test suite.
 
 ## How to run
 
