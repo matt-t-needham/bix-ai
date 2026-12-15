@@ -1,4 +1,4 @@
-# ai.Bix HTTP/SSE API (phase 1)
+# ai.Bix HTTP/SSE API
 
 The contract between the FastAPI backend and the `frontend/` app. Everything is
 JSON over `/api/*`, same origin. Plan: `bix-infra/plans/bix-ai/2026-12-10-doc-chat-rebuild.md`.
@@ -85,7 +85,7 @@ text (Markdown syntax stripped, links reduced to their text), cut on a word boun
   "threads": [
     {"id": 2, "anchor_id": 4, "parent_thread_id": null, "status": "done",
      "summary": "Cherry tomatoes suit the balcony.", "folded_after_message_id": 11,
-     "created_at": "…", "done_at": "…"}
+     "agent_title": null, "agent_state": null, "created_at": "…", "done_at": "…"}
   ],
   "question_items": [],
   "drafts": [{"thread_id": null, "body": "And herbs?", "updated_at": "…"}]
@@ -99,12 +99,14 @@ text (Markdown syntax stripped, links reduced to their text), cut on a word boun
 - `anchors` lists every anchor in the conversation, including those on older versions;
   `active: false` means its message is no longer on an active path (it was edited).
 - `kind`: `thread`, `note`, `bookmark`, or `questions` (server-made, phase 2).
+- `agent_title` and `agent_state` are null for the user's own threads; see "Agents".
 - `question_items` (phase 2): `{"id", "anchor_id", "index", "text", "state": "open"|"answered", "answered_by": "model"|"user"|null, "answered_in_message_id"}`.
 
 ## Sending a message (SSE)
 
 - Main thread: `POST /api/conversations/{id}/messages`
-- In a thread: `POST /api/threads/{id}/messages` (`409` if the thread is done)
+- In a thread: `POST /api/threads/{id}/messages` (`409` if the thread is done, or is an
+  agent's)
 
 Body `{"content": str, "mode"?: str, "model"?: str}`. Mode/model default to the
 conversation's; a main-thread message that names them also makes them the conversation's
@@ -115,11 +117,14 @@ lines starting with `:` are keepalives (ignore them).
 |---|---|---|
 | `user_message` | message object (above) | first |
 | `assistant_message` | message object, `status: "streaming"`, empty `content` | second |
-| `status` | `{"message": "qwen4:35b-a3b evaluating prompt… 12s"}` | slow-model heartbeat, any time |
+| `status` | `{"message": "qwen4:35b-a3b evaluating prompt… 12s"}` | slow-model heartbeat, or a web search or page lookup in a Pro reply (`"Looking up example.com"`), any time |
 | `thinking` | `{"text": "…"}` | reasoning delta (models that stream it) |
 | `text` | `{"text": "…"}` | answer delta; append in order |
-| `tool_call` | `{"id", "name", "input"}` | a tool ran (no tools in phase 1) |
+| `tool_call` | `{"id", "name", "input"}` | an app tool ran (none yet). Never sent for Pro replies |
 | `tool_result` | `{"id", "content", "is_error"}` | its result |
+| `agent_started` | `{"thread", "anchor", "messages": [brief, reply]}` | Pro: an agent started (see "Agents") |
+| `agent_event` | `{"thread_id", "message_id", "event", "data"}` | Pro: a `text`, `thinking` or `status` event that belongs to an agent's reply |
+| `agent_finished` | `{"thread", "message"}` | Pro: an agent finished, failed or was stopped |
 | `usage` | `{"input_tokens", "output_tokens", "estimated": bool, "ttft_ms", "elapsed_ms"}` | once, near the end; `ttft_ms` is to the first answer text (thinking excluded) |
 | `error` | `{"message": "…", "quota": bool}` | the turn failed; `quota` = Pro subscription limit hit |
 | `done` | `{"user_message_id", "assistant_message_id", "status": "complete"|"error"}` | always last |
@@ -151,6 +156,83 @@ its partial text and `error`. Errors before the stream starts (unknown model, ca
 refusal before any user message is stored, bad body) are plain JSON 4xx/5xx instead.
 An OpenRouter spend-cap refusal arrives as an `error` event (the user message is kept).
 If the client disconnects mid-reply the reply stops and is stored as `error: "interrupted"`.
+A Pro reply that runs past its time limit (20 minutes) stops the same way, with an `error`
+event that says so.
+
+## Agents
+
+While Claude Pro writes a reply, on the main thread or in a side thread, it can start agents.
+Each agent gets its own side thread. Other modes can't start agents.
+
+An agent's thread is a normal thread object, with two fields set:
+
+```json
+{"id": 7, "anchor_id": 12, "parent_thread_id": null, "status": "open", "summary": null,
+ "folded_after_message_id": null, "agent_title": "Compare Wi-Fi 7 routers",
+ "agent_state": "running", "created_at": "…", "done_at": null}
+```
+
+- `agent_title`: what the agent was asked, as plain text: one line, at most 80 characters.
+- `agent_state`: `running`, then `done`, `failed` or `stopped`. `status` is `open` while the
+  agent runs and `done` once it has ended, however it ended. `folded_after_message_id` is then
+  the reply that started it.
+- `summary`: the agent's answer, when `agent_state` is `done`; otherwise null.
+- **Messages:** exactly two. The `user` message is the brief the agent was given. The
+  `assistant` message is its own text (`mode: "pro"`). Its `model` is null until the agent has
+  said something, because an agent can run on another model than the reply. It ends
+  `complete`, or `error` with the reason in `error` and whatever text arrived.
+- **Anchor:** kind `thread`, on a line with the agent's title in the reply that started it.
+  The server writes that line as a paragraph of its own, so `quote` is the title as Markdown
+  source (special characters escaped): show `agent_title` instead. Unlike the anchors a client
+  makes, it can be on a message that is still `streaming`. Its offsets stay valid, because text
+  is only ever added after it.
+- **Agents can start agents.** The new thread's `parent_thread_id` is the thread of the agent
+  that started it, and its anchor is in that agent's reply.
+- **Read-only:** sending to an agent's thread, editing or activating a message in it and
+  marking it done are all `409`, whether or not it has ended. Anchoring text in its finished
+  reply works, and makes a normal nested thread.
+
+The events, all on the stream of the reply that the user's message started:
+
+1. The title line arrives as `text` (for a nested agent, as an `agent_event` with `text` for the
+   agent that started it). It's part of that reply: append it like any other text.
+2. `agent_started` follows. `thread` and `anchor` are the new objects, `messages` the brief and
+   the empty `streaming` reply.
+3. `agent_event`s carry the agent's output: `event` and `data` are the name and data of a normal
+   `text`, `thinking` or `status` event, for the message `message_id` in thread `thread_id`. Text
+   comes a block at a time, not word by word. Events of different agents and of the reply itself
+   are mixed together.
+4. `agent_finished` carries the thread and the agent's reply as stored. Replace the local copies
+   with them.
+
+```
+event: text
+data: {"text": "I'll have an agent compare them."}
+
+event: text
+data: {"text": "\n\nCompare Wi-Fi 7 routers"}
+
+event: agent_started
+data: {"thread": {"id": 7, "agent_state": "running", …}, "anchor": {"id": 12, "message_id": 13, "start": 34, "end": 57, "quote": "Compare Wi-Fi 7 routers", …}, "messages": [{"id": 14, "role": "user", …}, {"id": 15, "role": "assistant", "status": "streaming", …}]}
+
+event: agent_event
+data: {"thread_id": 7, "message_id": 15, "event": "status", "data": {"message": "Searching the web for wi-fi 7 router prices"}}
+
+event: agent_event
+data: {"thread_id": 7, "message_id": 15, "event": "text", "data": {"text": "The cheapest of the three is…"}}
+
+event: agent_finished
+data: {"thread": {"id": 7, "status": "done", "agent_state": "done", "summary": "The cheapest of the three is…", …}, "message": {"id": 15, "status": "complete", …}}
+```
+
+- One agent failing doesn't fail the reply. An agent that was refused a start (too many at once)
+  leaves no thread, no line and no event.
+- If the reply itself fails, agents still running end as `failed`, or as `stopped` at the time
+  limit: their `agent_finished` events come before the reply's `error`.
+- If the client disconnects, running agents end as `stopped`, keeping their partial text. After
+  an app restart the same goes for any that were left running.
+- **What later turns see**, in every mode: the title and answer of each agent the reply started,
+  or why it has no answer. Not the brief, and not the agents those agents started.
 
 ## Editing your message
 
@@ -248,15 +330,19 @@ is `400` and changes nothing.
 ## Appendix: log lines
 
 `logs/app.log` (`<timestamp> <LEVEL> <component> <message>`, UTC). One line per model
-call, component `turn`, so the metrics dashboard can chart it:
+call or agent, component `turn`, so the metrics dashboard can chart it:
 
 ```
 2026-12-10 08:00:04,123 INFO turn kind=main conv=3 thread=- msg=13 mode=local model=qwen4:35b-a3b status=complete in=0 out=5 est=1 ttft_ms=900 elapsed_ms=4100 usd=0.000000
 2026-12-10 08:01:10,002 ERROR turn kind=thread conv=3 thread=2 msg=15 mode=pro model=claude-sonnet-5-5 status=error in=0 out=0 est=0 ttft_ms=0 elapsed_ms=2200 usd=0.000000 err="usage limit reached"
 ```
 
-- `kind`: `main`, `thread` or `summary` (a thread's fold summary; `msg=-`).
-- `thread`, `msg`: ids or `-`. `est=1` means token counts are estimated (chars/4).
+- `kind`: `main`, `thread`, `summary` (a thread's fold summary; `msg=-`) or `agent` (one line
+  per agent, with its own thread and reply).
+- `thread`, `msg`: ids or `-`. `est=1` means token counts are estimated (chars/4). For an
+  agent, `in` is as reported and `out` is the estimate.
+- Each token is counted on one line only. A reply's line leaves out the agents it started, but
+  includes its page lookups (which run as agents in the CLI).
 - `usd`: advisory cost (Claude API price table, OpenRouter listed prices; 0 for local and Pro).
 - `err` is last and quoted; it appears only on `status=error` lines, which log at `ERROR`.
 - Every call also adds a row to the SQLite `spend` table (ts, provider, model, tokens, est. USD).
