@@ -11,5 +11,6 @@ __pycache__
 logs/
 data/
 .claude/
+evals/
 frontend/node_modules/
 frontend/dist/
