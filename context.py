@@ -4,6 +4,8 @@ The rules (plan "What the model sees"):
 - Main turn: system prompt; the latest compaction summary, if any; main
   messages after it in order; at each done thread's fold point, a block with
   its quoted text, full transcript and summary; open question items with ids.
+- After a reply that started agents: one block with each one's title and answer, or
+  why it has none. It stands alone (no ids), so any model can use it.
 - Thread turn: main messages up to and including the anchored message; the
   quoted text; the chain of parent threads (each up to the message the next
   one hangs off); this thread's messages. Nothing later on the main thread.
@@ -64,17 +66,21 @@ def _lane(conn: sqlite3.Connection, conv_id: int, thread_id: int | None,
           upto: int | None = None) -> list[Item]:
     """Items for one lane, in order, with done child threads folded in after
     the message each folded at. With `upto`, stops after that message (its
-    own fold blocks excluded: they came after it)."""
+    own fold blocks excluded: they came after it; its agents ran as part of it)."""
     folds: dict[int, list[sqlite3.Row]] = {}
+    agents: dict[int, list[sqlite3.Row]] = {}
     for t in conn.execute(
             "SELECT * FROM threads WHERE conversation_id = ? AND parent_thread_id IS ? "
             "AND status = 'done' AND folded_after_message_id IS NOT NULL ORDER BY done_at, id",
             (conv_id, thread_id)):
-        folds.setdefault(t["folded_after_message_id"], []).append(t)
+        kind = folds if t["agent_title"] is None else agents
+        kind.setdefault(t["folded_after_message_id"], []).append(t)
     items: list[Item] = []
     for m in _path(conn, conv_id, thread_id, upto):
         if m["status"] == "complete" and m["content"]:
             items.append((m["role"], m["content"], m["id"]))
+        if m["id"] in agents:
+            items.append(("user", _agents_block(conn, agents[m["id"]]), m["id"]))
         if m["id"] == upto:
             break
         for t in folds.get(m["id"], []):
@@ -84,6 +90,24 @@ def _lane(conn: sqlite3.Connection, conv_id: int, thread_id: int | None,
 
 def _transcript(items: list[Item]) -> list[str]:
     return [f"{'User' if role == 'user' else 'Assistant'}: {text}" for role, text, _ in items]
+
+
+def _agents_block(conn: sqlite3.Connection, threads: list[sqlite3.Row]) -> str:
+    """What became of the agents one reply started. Their briefs exist but are left out, and
+    the block says so: without that, models claim they never gave the agent a detail."""
+    parts = []
+    for t in sorted(threads, key=lambda t: t["id"]):
+        asked = f"An agent was asked: {t['agent_title'].rstrip('.')}."
+        if t["agent_state"] == "done":
+            parts.append(f"{asked} It answered: {t['summary']}")
+        elif t["agent_state"] == "stopped":
+            parts.append(f"{asked} It was stopped before it finished, so there is no answer.")
+        else:
+            error = db.active_path(conn, t["conversation_id"], t["id"])[-1]["error"]
+            parts.append(f"{asked} It failed, so there is no answer. The error: {error}")
+    parts.append("(Each agent was given fuller instructions than its title. They exist but aren't "
+                 "shown here, so don't claim to know what an agent was or wasn't told.)")
+    return "\n\n".join(parts)
 
 
 def _fold_block(conn: sqlite3.Connection, thread: sqlite3.Row) -> str:
@@ -151,7 +175,11 @@ def _thread_items(conn: sqlite3.Connection, thread: sqlite3.Row, upto: int | Non
         items = _main(conn, thread["conversation_id"], msg["id"])
     else:
         items = _thread_items(conn, db.get_thread_row(conn, msg["thread_id"]), msg["id"])
-    items.append(("user", f"[Side thread on this passage]\n{_quote(anchor['quote'])}", 0))
+    where = (f"[Side thread on this passage]\n{_quote(anchor['quote'])}"
+             if thread["agent_title"] is None else
+             f"[The thread of the agent asked: {thread['agent_title']}. Its instructions come first, "
+             "then its answer]")
+    items.append(("user", where, 0))
     return items + _lane(conn, thread["conversation_id"], thread["id"], upto)
 
 

@@ -67,7 +67,9 @@ CREATE TABLE IF NOT EXISTS threads (
     summary                 TEXT,
     folded_after_message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
     created_at              TEXT NOT NULL,
-    done_at                 TEXT
+    done_at                 TEXT,
+    agent_title             TEXT,   -- null: the user's own thread
+    agent_state             TEXT CHECK (agent_state IN ('running', 'done', 'failed', 'stopped'))
 );
 CREATE TABLE IF NOT EXISTS question_items (
     id                     INTEGER PRIMARY KEY,
@@ -119,6 +121,13 @@ CREATE TABLE IF NOT EXISTS settings (
 """
 
 
+# Columns added to `threads` after it went live, for databases that already have the table.
+_THREAD_COLUMNS = {
+    "agent_title": "TEXT",
+    "agent_state": "TEXT CHECK (agent_state IN ('running', 'done', 'failed', 'stopped'))",
+}
+
+
 def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -136,6 +145,14 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA)
     return conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Bring an older database up to SCHEMA. Run once at startup, before any request."""
+    have = {row["name"] for row in conn.execute("PRAGMA table_info(threads)")}
+    for name, kind in _THREAD_COLUMNS.items():
+        if name not in have:
+            conn.execute(f"ALTER TABLE threads ADD COLUMN {name} {kind}")
 
 
 R = TypeVar("R")
@@ -329,17 +346,26 @@ def start_edit(conn: sqlite3.Connection, message_id: int, content: str,
 
 def finish_message(conn: sqlite3.Connection, message_id: int, *, content: str, status: str,
                    error: str | None, input_tokens: int, output_tokens: int,
-                   estimated: bool) -> None:
+                   estimated: bool, model: str | None = None) -> None:
+    """`model` is for an agent's reply, whose model isn't known when it starts."""
     conn.execute(
         "UPDATE messages SET content = ?, status = ?, error = ?, input_tokens = ?, "
-        "output_tokens = ?, tokens_estimated = ? WHERE id = ? AND status = 'streaming'",
-        (content, status, error, input_tokens, output_tokens, int(estimated), message_id))
+        "output_tokens = ?, tokens_estimated = ?, model = COALESCE(?, model) "
+        "WHERE id = ? AND status = 'streaming'",
+        (content, status, error, input_tokens, output_tokens, int(estimated), model, message_id))
+
+
+def save_partial(conn: sqlite3.Connection, message_id: int, content: str) -> None:
+    conn.execute("UPDATE messages SET content = ? WHERE id = ? AND status = 'streaming'",
+                 (content, message_id))
 
 
 def fail_interrupted(conn: sqlite3.Connection) -> int:
-    """Replies left streaming by a restart can never finish; say so."""
+    """Replies and agents left running by a restart can never finish; say so."""
     cur = conn.execute("UPDATE messages SET status = 'error', error = 'interrupted by a restart' "
                        "WHERE status = 'streaming'")
+    for t in conn.execute("SELECT id FROM threads WHERE agent_state = 'running'").fetchall():
+        finish_agent(conn, t["id"], "stopped", None)
     return cur.rowcount
 
 
@@ -372,13 +398,22 @@ def anchor_dict(row: sqlite3.Row, active_ids: set[int]) -> dict:
 
 def thread_dict(row: sqlite3.Row) -> dict:
     return {k: row[k] for k in ("id", "anchor_id", "parent_thread_id", "status", "summary",
-                                "folded_after_message_id", "created_at", "done_at")}
+                                "folded_after_message_id", "agent_title", "agent_state",
+                                "created_at", "done_at")}
 
 
 def get_thread_row(conn: sqlite3.Connection, thread_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT * FROM threads WHERE id = ?", (thread_id,)).fetchone()
     if row is None:
         raise NotFound(f"Unknown thread: {thread_id}")
+    return row
+
+
+def get_users_thread(conn: sqlite3.Connection, thread_id: int) -> sqlite3.Row:
+    """A thread that is about to be changed: an agent's thread is read-only."""
+    row = get_thread_row(conn, thread_id)
+    if row["agent_title"] is not None:
+        raise Conflict("An agent's thread can't be changed")
     return row
 
 
@@ -412,19 +447,56 @@ def create_anchor(conn: sqlite3.Connection, conv_id: int, *, message_id: int, ki
         raise Conflict("Only a finished message can be anchored")
     if utf16_slice(msg["content"], start, end) != quote:
         raise Invalid("quote doesn't match the message text at start..end (UTF-16 offsets)")
+    return _insert_anchor(conn, msg, kind=kind, start=start, end=end, quote=quote,
+                          body=body if kind == "note" else None)
+
+
+def _insert_anchor(conn: sqlite3.Connection, msg: sqlite3.Row, *, kind: str, start: int, end: int,
+                   quote: str, body: str | None = None, agent_title: str | None = None) -> dict:
+    conv_id = msg["conversation_id"]
     cur = conn.execute(
         "INSERT INTO anchors (conversation_id, message_id, start_offset, end_offset, quote, kind, "
         "body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (conv_id, message_id, start, end, quote, kind, body if kind == "note" else None, now()))
+        (conv_id, msg["id"], start, end, quote, kind, body, now()))
     anchor_id = int(cur.lastrowid or 0)
-    out: dict = {"anchor": anchor_dict(get_anchor_row(conn, anchor_id), {message_id})}
+    out: dict = {"anchor": anchor_dict(get_anchor_row(conn, anchor_id), {msg["id"]})}
     if kind == "thread":
         cur = conn.execute(
-            "INSERT INTO threads (conversation_id, anchor_id, parent_thread_id, created_at) "
-            "VALUES (?, ?, ?, ?)", (conv_id, anchor_id, msg["thread_id"], now()))
+            "INSERT INTO threads (conversation_id, anchor_id, parent_thread_id, agent_title, "
+            "agent_state, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (conv_id, anchor_id, msg["thread_id"], agent_title,
+             None if agent_title is None else "running", now()))
         out["thread"] = thread_dict(get_thread_row(conn, int(cur.lastrowid or 0)))
     touch_conversation(conn, conv_id)
     return out
+
+
+def start_agent(conn: sqlite3.Connection, *, reply_id: int, reply_text: str, title: str,
+                title_line: str, brief: str) -> dict:
+    """The thread for an agent that the reply `reply_id` just started, anchored to the title
+    line, which is the last thing in `reply_text`. That text is saved too, so the anchor
+    still fits if the reply never gets to finish."""
+    if not reply_text.endswith(title_line):
+        raise ValueError("an agent's title line must be the last thing in the reply")
+    save_partial(conn, reply_id, reply_text)
+    msg = get_message_row(conn, reply_id)
+    end = len(reply_text.encode("utf-16-le")) // 2
+    out = _insert_anchor(conn, msg, kind="thread", start=end - len(title_line.encode("utf-16-le")) // 2,
+                         end=end, quote=title_line, agent_title=title)
+    lane = {"conv_id": msg["conversation_id"], "thread_id": out["thread"]["id"]}
+    brief_id = insert_message(conn, **lane, parent_id=None, role="user", content=brief,
+                              status="complete")
+    agent_reply = insert_message(conn, **lane, parent_id=brief_id, role="assistant", content="",
+                                 status="streaming", mode="pro")
+    out["messages"] = [get_message(conn, brief_id), get_message(conn, agent_reply)]
+    return out
+
+
+def finish_agent(conn: sqlite3.Connection, thread_id: int, state: str, answer: str | None) -> None:
+    """Close an agent's thread, folded at the reply that started it."""
+    conn.execute("UPDATE threads SET status = 'done', agent_state = ?, summary = ?, done_at = ?, "
+                 "folded_after_message_id = (SELECT message_id FROM anchors WHERE id = anchor_id) "
+                 "WHERE id = ? AND agent_state = 'running'", (state, answer, now(), thread_id))
 
 
 def update_note(conn: sqlite3.Connection, anchor_id: int, body: str) -> dict:
@@ -451,7 +523,7 @@ def lane_of_thread(conn: sqlite3.Connection, thread: sqlite3.Row) -> tuple[sqlit
 def mark_done(conn: sqlite3.Connection, thread_id: int, summary: str) -> dict:
     """Fold a thread back: record its summary and the newest message on its
     parent lane's active path as the fold point."""
-    thread = get_thread_row(conn, thread_id)
+    thread = get_users_thread(conn, thread_id)
     if thread["status"] == "done":
         raise Conflict("Thread is already done")
     parent_path = active_path(conn, thread["conversation_id"], thread["parent_thread_id"])
