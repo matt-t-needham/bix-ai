@@ -69,6 +69,12 @@ button:disabled { cursor: default; opacity: 0.45; }
 .foot { padding-top: 8px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 .conv-title { font-size: clamp(1.7rem, 5vw, 2.4rem); margin: 28px 0 18px; overflow-wrap: anywhere; }
 
+/* Room for the model picker between the top bar's buttons on a phone. */
+@media (max-width: 899.98px) {
+  .top { gap: 4px; }
+  .top .ghost { padding: 0 6px; }
+  .picker { padding: 0 4px; }
+}
 @media (min-width: 900px) {
   .app { grid-template-columns: 280px minmax(0, 1fr); }
   .app[data-collapsed="1"] { grid-template-columns: 0 minmax(0, 1fr); }
@@ -259,6 +265,31 @@ textarea.note {
   }
 }
 @keyframes slide-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ── Settings: over everything but toasts ─────────────────────────────── */
+.settings-scrim { position: fixed; inset: 0; z-index: 44; background: var(--bix-bg-deep, #11111b); opacity: 0.6; }
+.panel.settings { z-index: 45; }
+.settings .panel-head { grid-template-columns: 1fr auto; padding: 0 4px 0 16px; }
+.settings h2, .settings h3 { margin: 0; font-weight: 400; }
+.settings section { margin-top: 24px; }
+.setting {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 44px; padding: 8px 0;
+  border-bottom: 1px solid var(--bix-border, #313244);
+}
+.setting > :first-child { flex: none; }
+.setting select {
+  min-width: 72px; min-height: 44px; padding: 0 8px;
+  font-size: 16px;
+  background: var(--bix-surface, #313244);
+  border: 1px solid var(--bix-border-strong, #45475a);
+  border-radius: 6px;
+}
+.reading { min-width: 0; text-align: right; overflow-wrap: anywhere; color: var(--bix-text-soft, #a6adc8); }
+.reading small { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--bix-text-muted, #7f849c); }
+.problem { display: inline-flex; align-items: center; gap: 6px; }
+.settings .save + section { margin-top: 12px; }
+.settings .save { display: flex; min-height: 24px; font-size: 0.8rem; color: var(--bix-text-soft, #a6adc8); }
 
 /* ── Selection menu, toast ────────────────────────────────────────────── */
 .anchor-fab, .menu {

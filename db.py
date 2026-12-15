@@ -112,6 +112,10 @@ CREATE TABLE IF NOT EXISTS active_versions (
     version_group INTEGER PRIMARY KEY,
     message_id    INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS settings (
+    name  TEXT PRIMARY KEY,
+    value INTEGER NOT NULL
+);
 """
 
 
@@ -520,3 +524,16 @@ def spent_today_usd(conn: sqlite3.Connection, provider: str) -> float:
     total = conn.execute("SELECT COALESCE(SUM(est_usd), 0) FROM spend WHERE provider = ? AND ts >= ?",
                          (provider, today)).fetchone()[0]
     return round(float(total), 6)
+
+
+# ── Settings ──────────────────────────────────────────────────────────────────
+
+def get_settings(conn: sqlite3.Connection) -> dict:
+    row = conn.execute("SELECT value FROM settings WHERE name = 'max_agents'").fetchone()
+    return {"max_agents": row["value"] if row else config.DEFAULT_MAX_AGENTS}
+
+
+def set_max_agents(conn: sqlite3.Connection, value: int) -> dict:
+    conn.execute("INSERT INTO settings (name, value) VALUES ('max_agents', ?) "
+                 "ON CONFLICT (name) DO UPDATE SET value = excluded.value", (value,))
+    return get_settings(conn)

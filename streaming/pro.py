@@ -20,6 +20,7 @@ from pathlib import Path
 
 import apptools
 import config
+import db
 from streaming.events import (
     Event, ProviderError, TextDelta, ThinkingDelta, ToolCall, ToolResult, ToolSpec, TurnEnd, Usage,
 )
@@ -98,6 +99,8 @@ class ProProvider:
 
     async def _run(self, prompt: str, model: str, system: str, token: str) -> AsyncIterator[Event]:
         env = {k: v for k, v in os.environ.items() if k not in _STRIPPED_ENV}
+        settings = await db.run(db.get_settings)
+        env["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"] = str(settings["max_agents"])
         try:
             proc = await self.spawn(
                 *self.command(model, system, token),

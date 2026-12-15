@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  api, ApiError, streamTurn,
+  api, messageOf, streamTurn,
   type AnchorKind, type Choice, type Conversation, type ConversationFull, type Message, type ModelsCatalogue, type Mode,
 } from "./api";
 import { docFor, pickSelection } from "./anchors/dom";
@@ -12,6 +12,7 @@ import type { Doc } from "./anchors/sourcemap";
 import { Composer, Messages } from "./Lane";
 import { PanelStack } from "./Panels";
 import { SelectionMenu, type MenuState } from "./SelectionMenu";
+import { SettingsPanel } from "./SettingsPanel";
 import { Sidebar } from "./Sidebar";
 import {
   Ctx, laneKey, laneOfMessage, needsDot, patchMessage, threadChain, threadOfAnchor, useStickToBottom, withMessage,
@@ -26,7 +27,6 @@ function convFromPath(): number | null {
   return m ? Number(m[1]) : null;
 }
 
-const messageOf = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
 export function App() {
@@ -44,12 +44,16 @@ export function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [level, setLevel] = useState<1 | 2>(convFromPath() === null ? 1 : 2);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [settings, setSettings] = useState(false);
   const [pendingOpen, setPendingOpen] = useState<number | null>(null);
 
   const fullRef = useRef(full);
   fullRef.current = full;
   const menuRef = useRef(menu);
   menuRef.current = menu;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const controllers = useRef(new Map<string, AbortController>());
   const draftTimers = useRef(new Map<string, number>());
 
@@ -315,7 +319,8 @@ export function App() {
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (menuRef.current) setMenu(null);
+      if (settingsRef.current) setSettings(false);
+      else if (menuRef.current) setMenu(null);
       else setStack((s) => s.slice(0, -1));
     };
     const onDown = (e: PointerEvent) => {
@@ -387,7 +392,7 @@ export function App() {
   return (
     <Ctx.Provider value={state}>
       <div className="app" data-collapsed={collapsed ? "1" : "0"} data-drawer={drawer ? "1" : "0"} data-panels={stack.length ? "1" : "0"}>
-        <aside className="sidebar" aria-label="Sidebar">
+        <aside className="sidebar" aria-label="Sidebar" inert={settings}>
           <Sidebar
             level={level}
             setLevel={setLevel}
@@ -404,11 +409,12 @@ export function App() {
           />
         </aside>
         {drawer ? <div className="scrim" onClick={() => setDrawer(false)} /> : null}
-        <main className="main">
+        <main className="main" inert={settings}>
           <header className="top">
             <button className="ghost" onClick={toggleSidebar} aria-expanded={!collapsed}>Chats</button>
             <span className="bix-site"><a href="https://bix.computer/">bix.computer</a><span className="sep">/</span>ai</span>
             <ModelPicker models={models} choice={choice} onChange={(v) => void changeModel(v)} />
+            <button className="ghost" ref={settingsButton} aria-haspopup="dialog" onClick={() => setSettings(true)}>Settings</button>
           </header>
           <div className="scroll" ref={scrollRef}>
             <div className="column">
@@ -421,8 +427,9 @@ export function App() {
             <Composer key={`${full?.conversation.id ?? "new"}:main`} lane={null} placeholder="Message ai.Bix" />
           </div>
         </main>
-        <PanelStack stack={stack} />
-        {menu ? <SelectionMenu menu={menu} onOpen={() => setMenu({ ...menu, open: true })} onPick={(k) => void createAnchor(k)} onClose={() => setMenu(null)} /> : null}
+        <PanelStack stack={stack} inert={settings} />
+        {settings ? <SettingsPanel opener={settingsButton} onClose={() => setSettings(false)} fail={fail} /> : null}
+        {menu && !settings ? <SelectionMenu menu={menu} onOpen={() => setMenu({ ...menu, open: true })} onPick={(k) => void createAnchor(k)} onClose={() => setMenu(null)} /> : null}
         {toast ? (
           <div className="toast" role="alert">
             <span className="shape shape-warn" aria-hidden="true">!</span>
