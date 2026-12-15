@@ -210,6 +210,34 @@ transcript and summary appear right after the fold point.
 `{"ok": true}`. One draft per lane (main or a thread); an empty body clears it. Drafts come
 back in `GET /api/conversations/{id}`. Sending a message clears that lane's draft.
 
+## Settings
+
+One set of settings for the app, the same on every device.
+
+`GET /api/settings` → `{"max_agents": 4}`
+
+`PUT /api/settings` body `{"max_agents": int}` → the settings as saved. `max_agents` is how
+many agents one Claude Pro reply may run at once: a JSON integer from 1 to 10 (default 4),
+used from the next reply. Anything else, including `"4"`, `4.0`, `true` or a missing field,
+is `400` and changes nothing.
+
+## System
+
+`GET /api/system` → a live reading of the HTPC. The settings panel polls it while open.
+
+```json
+{"cpu_percent": 12.5,
+ "ram": {"used_bytes": 15032385536, "total_bytes": 66643939328},
+ "gpu": {"ok": true, "models": [{"name": "qwen4:35b-a3b", "vram_bytes": 7301444403}]}}
+```
+
+- `cpu_percent` (all cores, 0 to 100) is measured over a quarter of a second, so the route
+  takes at least that long.
+- A reading that failed is `null`, never 0.
+- `gpu.models` lists the loaded local models and the GPU memory each one holds. Empty with
+  `ok: true` means nothing is loaded, which is normal. When Ollama can't be reached, or its
+  answer makes no sense, it is `{"ok": false, "message": "…"}` with no `models`.
+
 ## Other routes
 
 - `GET /healthz` → `{"ok": true}`; `GET /version` → `{"git_sha", "built_at"}`.

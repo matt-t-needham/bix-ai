@@ -87,8 +87,19 @@ export interface ModelsCatalogue {
   openrouter: {
     configured: boolean;
     models: { id: string; name: string }[];
-    spend?: { today_usd: number; day_cap_usd: number };
+    spend: { today_usd: number; day_cap_usd: number };
   };
+}
+
+export interface Settings {
+  max_agents: number;
+}
+
+/** A live reading; `null` and `ok: false` are failed readings. */
+export interface SystemReading {
+  cpu_percent: number | null;
+  ram: { used_bytes: number; total_bytes: number } | null;
+  gpu: { ok: true; models: { name: string; vram_bytes: number }[] } | { ok: false; message: string };
 }
 
 export class ApiError extends Error {
@@ -96,6 +107,8 @@ export class ApiError extends Error {
     super(message);
   }
 }
+
+export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 async function errorOf(r: Response): Promise<ApiError> {
   let message = `${r.status} ${r.statusText}`;
@@ -129,6 +142,10 @@ function decode<T>(text: string): T {
 
 export const api = {
   models: () => call<ModelsCatalogue>("GET", "/api/models"),
+  settings: () => call<Settings>("GET", "/api/settings"),
+  saveSettings: (s: Settings) => call<Settings>("PUT", "/api/settings", s),
+  system: () => call<SystemReading>("GET", "/api/system"),
+  version: () => call<{ git_sha: string; built_at: string }>("GET", "/version"),
   conversations: () => call<{ conversations: Conversation[] }>("GET", "/api/conversations"),
   createConversation: (c: Partial<Choice>) => call<Conversation>("POST", "/api/conversations", c),
   conversation: (id: number) => call<ConversationFull>("GET", `/api/conversations/${id}`),

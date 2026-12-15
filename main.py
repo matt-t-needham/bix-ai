@@ -29,13 +29,14 @@ except OSError:
 
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse  # noqa: E402
-from pydantic import BaseModel, ValidationError  # noqa: E402
+from pydantic import BaseModel, Field, ValidationError  # noqa: E402
 
 import access  # noqa: E402
 import apptools  # noqa: E402
 import config  # noqa: E402
 import db  # noqa: E402
 import models  # noqa: E402
+import system  # noqa: E402
 import turns  # noqa: E402
 from sse import with_keepalive  # noqa: E402
 
@@ -168,6 +169,10 @@ class DraftIn(BaseModel):
     body: str
 
 
+class SettingsIn(BaseModel):
+    max_agents: int = Field(strict=True, ge=1, le=config.MAX_AGENTS_LIMIT)
+
+
 async def _choice(body: ConversationIn | MessageIn, conv: dict | None) -> tuple[str, str]:
     mode = body.mode or (conv["mode"] if conv else models.default()["mode"])
     model = body.model or (conv["model"] if conv and mode == conv["mode"] else None)
@@ -204,6 +209,22 @@ async def version():
 @app.get("/api/models")
 async def list_models():
     return await models.catalogue(await db.run(db.spent_today_usd, "openrouter"))
+
+
+@app.get("/api/settings")
+async def get_settings():
+    return await db.run(db.get_settings)
+
+
+@app.put("/api/settings")
+async def put_settings(request: Request):
+    body = await _body(request, SettingsIn)
+    return await db.run(db.set_max_agents, body.max_agents)
+
+
+@app.get("/api/system")
+async def system_reading():
+    return await system.reading()
 
 
 # ── Conversations ─────────────────────────────────────────────────────────────

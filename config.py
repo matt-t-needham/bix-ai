@@ -56,6 +56,9 @@ OPENROUTER_MAX_USD_PER_DAY     = float(os.environ.get("OPENROUTER_MAX_USD_PER_DA
 # Pro mode: the `claude` CLI, and the URL its MCP server calls back on.
 CLAUDE_BIN       = os.environ.get("CLAUDE_BIN", "claude")
 MCP_INTERNAL_URL = os.environ.get("MCP_INTERNAL_URL", "http://127.0.0.1:8000")
+# Agents one Pro reply may run at once, until it's changed in the settings panel.
+DEFAULT_MAX_AGENTS = 4
+MAX_AGENTS_LIMIT   = 10
 
 # Cloudflare Access for ai.bix.computer (access.py).
 ACCESS_TEAM_DOMAIN = os.environ.get("ACCESS_TEAM_DOMAIN", "bixcomputer.cloudflareaccess.com")
