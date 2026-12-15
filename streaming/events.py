@@ -9,6 +9,9 @@ A provider streams one model turn:
 A turn ends with exactly one TurnEnd, or with a ProviderError instead.
 Usage comes once per turn, before TurnEnd. streaming/loop.py runs the tool
 loop over any provider and yields the same events to the caller.
+
+Only Pro yields the Agent* events. `agent` is the CLI's own id for an agent;
+agent_threads.py turns it into a thread.
 """
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -59,6 +62,11 @@ class ProviderError:
 
 
 @dataclass(frozen=True)
+class TimeLimitReached(ProviderError):
+    """We stopped a Pro reply ourselves: nothing broke, so its agents end as stopped."""
+
+
+@dataclass(frozen=True)
 class TurnEnd:
     stop: Literal["end", "tool_use", "max_tokens"]
     tool_calls: tuple[ToolCall, ...] = ()
@@ -66,7 +74,44 @@ class TurnEnd:
     assistant: dict = field(default_factory=dict)
 
 
-Event = TextDelta | ThinkingDelta | Status | ToolCall | ToolResult | Usage | ProviderError | TurnEnd
+@dataclass(frozen=True)
+class AgentStarted:
+    """Comes right after the text event that puts `title_line` in the parent's text."""
+    agent: str
+    parent: str | None   # the agent that started it; None for the reply itself
+    title: str           # plain text
+    title_line: str      # the same, as Markdown source
+    brief: str
+
+
+@dataclass(frozen=True)
+class AgentEvent:
+    agent: str
+    event: TextDelta | ThinkingDelta | Status
+
+
+@dataclass(frozen=True)
+class AgentUsage:
+    """What the agent has used so far (running totals), and the model it runs on."""
+    agent: str
+    model: str
+    usage: Usage
+
+
+AgentEnd = Literal["done", "failed", "stopped"]
+
+
+@dataclass(frozen=True)
+class AgentFinished:
+    agent: str
+    state: AgentEnd
+    answer: str   # for "done"
+    error: str    # for the others
+
+
+AnyAgentEvent = AgentStarted | AgentEvent | AgentUsage | AgentFinished
+Event = (TextDelta | ThinkingDelta | Status | ToolCall | ToolResult | Usage | ProviderError | TurnEnd
+         | AnyAgentEvent)
 
 
 @dataclass(frozen=True)

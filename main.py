@@ -7,6 +7,7 @@ login (access.py). frontend/dist, when built, is served at /.
 import logging
 import logging.handlers
 import re
+import sqlite3
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -36,6 +37,7 @@ import apptools  # noqa: E402
 import config  # noqa: E402
 import db  # noqa: E402
 import models  # noqa: E402
+import protools  # noqa: E402
 import system  # noqa: E402
 import turns  # noqa: E402
 from sse import with_keepalive  # noqa: E402
@@ -45,6 +47,7 @@ FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    await db.run(db.migrate)
     stale = await db.run(db.fail_interrupted)
     if stale:
         log.warning("marked %d replies left streaming by a restart as interrupted", stale)
@@ -338,14 +341,19 @@ async def post_message(conv_id: int, request: Request):
                                    reply_id=reply_id, mode=mode, model=model))
 
 
+def _open_thread(conn: sqlite3.Connection, thread_id: int) -> sqlite3.Row:
+    thread = db.get_users_thread(conn, thread_id)
+    if thread["status"] == "done":
+        raise db.Conflict("This thread is done")
+    return thread
+
+
 @app.post("/api/threads/{thread_id}/messages")
 async def post_thread_message(thread_id: int, request: Request):
     body = await _body(request, MessageIn)
     if not body.content.strip():
         raise db.Invalid("Empty message")
-    thread = await db.run(db.get_thread_row, thread_id)
-    if thread["status"] == "done":
-        raise db.Conflict("This thread is done")
+    thread = await db.run(_open_thread, thread_id)
     conv_id = thread["conversation_id"]
     mode, model = await _choice(body, await db.run(db.get_conversation, conv_id))
     user_id, reply_id = await db.run(db.start_turn, conv_id, thread_id, body.content, mode, model)
@@ -359,8 +367,8 @@ async def edit_message(message_id: int, request: Request):
     if not body.content.strip():
         raise db.Invalid("Empty message")
     old = await db.run(db.get_message_row, message_id)
-    if old["thread_id"] is not None and (await db.run(db.get_thread_row, old["thread_id"]))["status"] == "done":
-        raise db.Conflict("This thread is done")
+    if old["thread_id"] is not None:
+        await db.run(_open_thread, old["thread_id"])
     conv_id = old["conversation_id"]
     mode, model = await _choice(body, await db.run(db.get_conversation, conv_id))
     user_id, reply_id = await db.run(db.start_edit, message_id, body.content, mode, model)
@@ -371,8 +379,8 @@ async def edit_message(message_id: int, request: Request):
 @app.post("/api/messages/{message_id}/activate")
 async def activate_version(message_id: int):
     old = await db.run(db.get_message_row, message_id)
-    if old["thread_id"] is not None and (await db.run(db.get_thread_row, old["thread_id"]))["status"] == "done":
-        raise db.Conflict("This thread is done")
+    if old["thread_id"] is not None:
+        await db.run(_open_thread, old["thread_id"])
     return await db.run(db.activate, message_id)
 
 
@@ -405,9 +413,7 @@ async def delete_anchor(anchor_id: int):
 
 @app.post("/api/threads/{thread_id}/done")
 async def thread_done(thread_id: int):
-    thread = await db.run(db.get_thread_row, thread_id)
-    if thread["status"] == "done":
-        raise db.Conflict("Thread is already done")
+    await db.run(_open_thread, thread_id)
     try:
         summary = await turns.summarise_thread(thread_id)
     except turns.SummaryFailed as e:
@@ -439,7 +445,7 @@ class ToolCallIn(BaseModel):
 async def internal_tools(request: Request):
     if _run_for(request) is None:
         return _error(403, "Not an open run")
-    return {"tools": apptools.mcp_tool_list()}
+    return {"tools": protools.tool_list()}
 
 
 @app.post("/internal/mcp/tool")
@@ -448,7 +454,7 @@ async def internal_tool(request: Request):
     if run is None:
         return _error(403, "Not an open run")
     call = await _body(request, ToolCallIn)
-    text, is_error = await apptools.execute(run, call.name, call.arguments)
+    text, is_error = await protools.execute(run, call.name, call.arguments)
     return {"text": text, "is_error": is_error}
 
 

@@ -82,6 +82,10 @@ def spawner(proc, seen):
     return spawn
 
 
+# The CLI's first event; a run without our plugin would have no WebFetch guard.
+INIT = {"type": "system", "subtype": "init", "plugins": [{"name": "bix-ai"}]}
+
+
 def stream(provider, messages=None):
     return provider.stream(messages or [{"role": "user", "content": "hi"}], model="claude-sonnet-5-5",
                            system="SYS", tools=[], max_tokens=100)
@@ -95,7 +99,7 @@ def delta(text):
 def test_partial_deltas_stream_once_and_the_context_goes_in_on_stdin(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-should-not-leak")
     proc = FakeProc([
-        {"type": "system", "subtype": "init", "session_id": "s"},
+        INIT,
         delta("Hel"), delta("lo"),
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "Hello"}],
                                           "usage": {"input_tokens": 3, "output_tokens": 2}}},
@@ -120,7 +124,8 @@ def test_partial_deltas_stream_once_and_the_context_goes_in_on_stdin(monkeypatch
     assert "ANTHROPIC_API_KEY" not in seen["env"]
     # The MCP config carries a token that is open for the run and closed after it.
     token = json.loads(seen["cmd"][seen["cmd"].index("--mcp-config") + 1])["mcpServers"]["bix"]["env"]["BIX_RUN_TOKEN"]
-    assert seen["open_tokens"][token] == run and token not in apptools._runs
+    assert seen["open_tokens"][token] == apptools.RunContext(1, None, 9, "claude-sonnet-5-5", 4)
+    assert token not in apptools._runs
 
 
 @pytest.mark.parametrize("lines,returncode,stderr,quota", [

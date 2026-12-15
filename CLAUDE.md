@@ -10,10 +10,11 @@ anchored to the exact text they came from. Models: local Ollama (the default), C
 
 - The rebuild plan is `bix-infra/plans/bix-ai/2026-12-10-doc-chat-rebuild.md`. Phase 1
   (core) is this backend plus the `frontend/` app (Vite + React + TS, phase 1b). Later
-  phases add question lists, compaction and zoom-out, and richer editing. Judge new work
+  phases add question lists, compaction and zoom-out, and richer editing. Phase 6 (agents)
+  came early: Pro replies can start agents, and each one is a side thread. Judge new work
   against that plan.
 - Compaction and background per-turn model calls are allowed again (plan, phase 3).
-- Out of scope: agent/file tools, memory, multi-user. The old app (agent mode, approvals,
+- Out of scope: shell and file tools (agents get web access only), memory, multi-user. The old app (agent mode, approvals,
   todo/outbox tools, prompt editor, `/v1/messages` proxy) is in git history only.
 
 ## Where to start
@@ -23,15 +24,20 @@ anchored to the exact text they came from. Models: local Ollama (the default), C
 - `context.py` is the heart: what the model sees on a main-thread turn, a thread turn and
   a fold summary. It only reads rows; `tests/test_context.py` pins its rules.
 - `db.py`: schema and every query (SQLite, `DATA_DIR/bix-ai.db`).
-- `turns.py`: runs a turn (context → provider → SSE), stores the reply, writes the
-  `spend` row and the `turn` log line.
+- `turns.py`: runs a turn (context → provider → SSE). `outcome.py`: what a call came to; stores
+  the reply and writes the `spend` row and the `turn` log line. `agent_threads.py`: the same for
+  each agent a Pro reply starts (its thread, anchor and messages).
 - `streaming/events.py`: the provider interface and typed events. `providers.py` (Claude
-  API, Ollama/OpenRouter with forge guardrails), `pro.py` (`claude -p`), `loop.py` (the
+  API, Ollama/OpenRouter with forge guardrails), `pro.py` (runs `claude -p`),
+  `cli_stream.py` (sorts the CLI's output between the reply and its agents), `loop.py` (the
   tool loop). `models.py` picks the provider and checks a (mode, model) choice.
-- `apptools.py`: app tools, defined once (none in phase 1). Pro reaches them through
-  `bix_mcp.py`, an MCP forwarder to `/internal/mcp/*` with a per-run token.
+- `apptools.py`: app tools for every mode (none yet). `protools.py`: the Pro-only ones
+  (`capabilities`, `list_threads`, `read_thread`). Pro reaches both through `bix_mcp.py`, an
+  MCP forwarder to `/internal/mcp/*` with a per-run token.
+- `plugin/`: the Claude Code plugin Pro replies load: the `agents` skill, and
+  `hooks/public_only.py`, which keeps page lookups off the private network.
 - `main.py`: routes; serves `frontend/dist` when it exists.
-- `evals/`: on-demand evals for the coming agents feature (`evals/README.md`). They use the
+- `evals/`: on-demand evals for the agents feature (`evals/README.md`). They use the
   Claude subscription; never run them from the Docker build or the test suite.
 
 ## How to run
@@ -64,7 +70,8 @@ docker run --rm -u 1000:1000 -e HOME=/tmp -v "$PWD/frontend:/w" -w /w node:22-al
   and images. Refresh them when the suite look changes.
 - The suite is fully offline: HTTP clients (`models.client_factory`) and the `claude`
   subprocess are faked. `tests/fixtures/events/*.json` are provider event goldens;
-  regenerate (`RECORD_EVENTS=1`) only for an intended change.
+  regenerate (`RECORD_EVENTS=1`) only for an intended change. `tests/fixtures/cli/*.jsonl` are
+  recorded CLI runs with agents, cut down to the fields `cli_stream.py` reads.
 - `GIT_SHA`/`BUILT_AT` ARGs sit at the end of the runtime stage on purpose.
 
 ## Secrets and host setup (outside the repo)
@@ -88,15 +95,33 @@ docker run --rm -u 1000:1000 -e HOME=/tmp -v "$PWD/frontend:/w" -w /w node:22-al
   `content` and never move.
 - **Notes never reach the model**; context.py never reads anchor bodies.
 - **Pro is stateless per turn:** the whole assembled context goes in on stdin (argv is
-  capped at 128 KB), `--no-session-persistence`, built-in tools off (`--tools ""`). The
-  CLI never sees `ANTHROPIC_API_KEY`. The subprocess is always reaped on disconnect.
+  capped at 128 KB), `--no-session-persistence`, no settings files, an empty working
+  directory. The CLI never sees `ANTHROPIC_API_KEY`. The subprocess is always reaped on
+  disconnect, and a reply is stopped after `PRO_MAX_SECONDS`.
+- **Pro's tools are `config.PRO_TOOLS`** (agents, skills, web) plus ours over MCP; the command
+  line and `capabilities` are both built from it. Thread summaries get no tools and no plugin.
+- **Never run Pro's web tools without the plugin.** Unguarded, WebFetch connects to the
+  container, the other containers and the LAN. `pro.py` stops a reply whose CLI didn't load
+  the plugin, and the hook blocks on any doubt (exit 2; the CLI takes any other code as "go
+  ahead"). DNS rebinding still gets past it.
+- **An agent becomes a thread when the CLI reports `task_started`**, not when the model asks:
+  a start past the cap is refused and must leave nothing behind. `web-fetch` agents are page
+  lookups: a status line, never a thread.
+- **An agent's anchor is on a title line the server writes**, as a paragraph of its own, held
+  back while the reply is in the middle of a text block. The partial reply is saved with it.
+- **Agents' threads are read-only** (`db.get_users_thread` refuses), running or not. Later turns
+  see each agent's title and answer, never its brief, and are told that the brief is hidden:
+  otherwise models claim they never gave the agent a detail.
+- **The CLI's `result.usage` leaves agents out** (`modelUsage` includes them), so each agent's
+  tokens go on its own line and nothing is counted twice. Page lookups count on the reply or
+  agent they ran for. The CLI reports an agent's output tokens too early, so those are estimates.
 - **One uvicorn worker:** Pro's MCP run tokens live in this process.
 - **Spend caps are checked before any request** to OpenRouter, against the `spend` table.
 - **Failures never look like success:** a failed turn ends `error` then `done` with
   `status: "error"`, and the reply row keeps the partial text and the error.
 - Long streams stay wrapped in `with_keepalive` (Cloudflare drops ~100 s idle streams).
-- `turns.finish` is synchronous on purpose: it runs while a disconnected stream is being
-  cancelled, where an await would be cancelled too.
+- `outcome.finish` and `agent_threads.py` are synchronous on purpose: they run while a
+  disconnected stream is being cancelled, where an await would be cancelled too.
 - Model output is untrusted: the frontend must sanitise rendered Markdown; `main.py`'s CSP
   keeps images/fonts/styles same-origin.
 - Outbound HTTP is `httpx.AsyncClient`; DB work runs via `db.run` (a worker thread).

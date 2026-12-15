@@ -1,14 +1,14 @@
-"""App tools: the tools the model can call, defined once for every provider.
+"""App tools: the tools the model can call in any mode, defined once for every provider.
 
 API, local and OpenRouter turns get TOOLS through the provider interface and
 the tool loop runs them via `execute`. Pro turns run their own loop inside
-the `claude` CLI, which reaches the same tools through bix_mcp.py: a stdio
-MCP server that forwards tools/list and tools/call to this app's
-/internal/mcp/* routes with a per-run token (open_run/close_run). The token
-names the conversation and lane the run belongs to, so a tool acts on the
-right one and nothing else.
+the `claude` CLI, which reaches the same tools, and the Pro-only ones in
+protools.py, through bix_mcp.py: a stdio MCP server that forwards tools/list
+and tools/call to this app's /internal/mcp/* routes with a per-run token
+(open_run/close_run). The token names the conversation and lane the run belongs
+to, so a tool acts on the right one and nothing else.
 
-Phase 1 exposes no tools; phase 2 adds mark_question_answered here.
+There are none for every mode yet; phase 2 adds mark_question_answered here.
 """
 import logging
 import secrets
@@ -25,7 +25,9 @@ TOOLS: list[ToolSpec] = []
 class RunContext:
     conversation_id: int
     thread_id: int | None
-    message_id: int   # the reply being written
+    message_id: int       # the reply being written
+    model: str = ""       # these two are known once a Pro run starts
+    max_agents: int = 0
 
 
 _runs: dict[str, RunContext] = {}
@@ -43,11 +45,6 @@ def close_run(token: str) -> None:
 
 def run_context(token: str) -> RunContext | None:
     return _runs.get(token) if token else None
-
-
-def mcp_tool_list() -> list[dict]:
-    return [{"name": t.name, "description": t.description, "inputSchema": t.input_schema}
-            for t in TOOLS]
 
 
 async def execute(ctx: RunContext, name: str, args: dict) -> tuple[str, bool]:
