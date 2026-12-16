@@ -191,7 +191,9 @@ mark { background: none; color: inherit; cursor: pointer; border-radius: 2px; }
 }
 .md .agent-line { margin: 0 0 0.4em; }
 .agent-line a { text-decoration: none; }
-.agent-line mark { margin-right: 10px; }
+/* The gap before the state is a widened space: unlike a margin, it goes when the state wraps. */
+.agent-line [role="button"] { word-spacing: 6px; }
+.agent-line mark, .agent-line .status { word-spacing: normal; }
 .agent-line .status { white-space: nowrap; user-select: none; -webkit-user-select: none; }
 .hl-note { border-bottom: 2px dashed var(--bix-text-muted, #7f849c); }
 .hl-bookmark { border-bottom: 2px dotted var(--bix-text-muted, #7f849c); }

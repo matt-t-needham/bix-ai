@@ -98,12 +98,13 @@ export function App() {
 
   // A reply still running on the server that isn't streaming here (the page was reloaded, Stop
   // was pressed a moment ago, another device sent it): ask again until it has ended.
+  // An interval, so that a request that fails (and leaves `full` as it was) is tried again.
   useEffect(() => {
     if (!full) return;
     const here = new Set([...turns.current.values()].flatMap((t) => t.turn.messages.map((m) => m.id)));
     if (!full.messages.some((m) => m.status === "streaming" && !here.has(m.id))) return;
-    const timer = window.setTimeout(() => void load(full.conversation.id), CATCH_UP_MS);
-    return () => window.clearTimeout(timer);
+    const timer = window.setInterval(() => void load(full.conversation.id), CATCH_UP_MS);
+    return () => window.clearInterval(timer);
   }, [full, load]);
 
   // ── Boot and conversation switching ──────────────────────────────────────

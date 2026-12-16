@@ -63,7 +63,7 @@ function AgentLine({ mark, onMark, children }: { mark: MarkInfo & { agent: Agent
   return (
     <p className="agent-line">
       <span role="button" tabIndex={0} data-agent-anchor={mark.id} onClick={() => onMark?.([mark.id])} onKeyDown={onKey}>
-        <mark className={mark.className} data-anchors={mark.id}>{children}</mark>
+        <mark className={mark.className} data-anchors={mark.id}>{children}</mark>{" "}
         <Status status={mark.agent} />
       </span>
     </p>
