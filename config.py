@@ -54,6 +54,16 @@ OPENROUTER_MAX_USD_PER_REQUEST = float(os.environ.get("OPENROUTER_MAX_USD_PER_RE
 OPENROUTER_MAX_USD_PER_DAY     = float(os.environ.get("OPENROUTER_MAX_USD_PER_DAY", "5.00"))
 
 # Pro mode: the `claude` CLI, and the URL its MCP server calls back on.
+# The CLI's built-in tools a Pro reply and its agents get, and what each is for. The run command
+# (streaming/pro.py) and the `capabilities` tool (protools.py) are both built from this.
+PRO_TOOLS = {
+    "Agent": "start an agent on a separate piece of work",
+    "Skill": "read instructions on how to work here",
+    "WebSearch": "search the web",
+    "WebFetch": "read a public web page (it may have to go through a `web-fetch` agent)",
+}
+PRO_PLUGIN_DIR  = Path(__file__).parent / "plugin"
+PRO_MAX_SECONDS = float(os.environ.get("PRO_MAX_SECONDS", "1200"))   # the whole reply, agents included
 CLAUDE_BIN       = os.environ.get("CLAUDE_BIN", "claude")
 MCP_INTERNAL_URL = os.environ.get("MCP_INTERNAL_URL", "http://127.0.0.1:8000")
 # Agents one Pro reply may run at once, until it's changed in the settings panel.

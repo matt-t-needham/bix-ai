@@ -54,6 +54,8 @@ export interface Anchor {
   created_at: string;
 }
 
+export type AgentState = "running" | "done" | "failed" | "stopped";
+
 export interface Thread {
   id: number;
   anchor_id: number;
@@ -61,6 +63,9 @@ export interface Thread {
   status: "open" | "done";
   summary: string | null;
   folded_after_message_id: number | null;
+  /** Both null for the user's own threads. */
+  agent_title: string | null;
+  agent_state: AgentState | null;
   created_at: string;
   done_at: string | null;
 }
@@ -165,12 +170,27 @@ export const api = {
 
 // ── Streaming turns ─────────────────────────────────────────────────────────
 
+interface AgentStarted {
+  thread: Thread;
+  anchor: Anchor;
+  messages: Message[];
+}
+
+/** One event of an agent's reply: a normal event plus the message it belongs to. */
+export type AgentEvent = { thread_id: number; message_id: number } & (
+  | { event: "text" | "thinking"; data: { text: string } }
+  | { event: "status"; data: { message: string } }
+);
+
 export type TurnEvent =
   | { event: "user_message"; data: Message }
   | { event: "assistant_message"; data: Message }
   | { event: "status"; data: { message: string } }
   | { event: "thinking"; data: { text: string } }
   | { event: "text"; data: { text: string } }
+  | { event: "agent_started"; data: AgentStarted }
+  | { event: "agent_event"; data: AgentEvent }
+  | { event: "agent_finished"; data: { thread: Thread; message: Message } }
   | { event: "usage"; data: Usage & { ttft_ms?: number; elapsed_ms?: number } }
   | { event: "error"; data: { message: string; quota?: boolean } }
   | { event: "done"; data: { user_message_id: number; assistant_message_id: number; status: "complete" | "error" } };
@@ -185,6 +205,12 @@ function toEvent(event: string, raw: string): TurnEvent | null {
     case "thinking":
     case "text":
       return { event, data: decode<{ text: string }>(raw) };
+    case "agent_started":
+      return { event, data: decode<AgentStarted>(raw) };
+    case "agent_event":
+      return { event, data: decode<AgentEvent>(raw) };
+    case "agent_finished":
+      return { event, data: decode<{ thread: Thread; message: Message }>(raw) };
     case "usage":
       return { event, data: decode<Usage & { ttft_ms?: number; elapsed_ms?: number }>(raw) };
     case "error":
@@ -192,7 +218,7 @@ function toEvent(event: string, raw: string): TurnEvent | null {
     case "done":
       return { event, data: decode<Extract<TurnEvent, { event: "done" }>["data"]>(raw) };
     default:
-      return null; // tool_call / tool_result: no tools in phase 1
+      return null; // tool_call / tool_result: no app tools yet
   }
 }
 

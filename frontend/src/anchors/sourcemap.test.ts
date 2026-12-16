@@ -75,6 +75,12 @@ describe("selection → source", () => {
     expect(entity.exact).toBe(false);
     expect(select("AT&amp;T &copy; 2026", "2026").exact).toBe(true);
   });
+
+  it("places text around an address whose escapes hide it from the parser", () => {
+    const src = "First.\n\nRead https\\://x.com/a\\_b, mail bob\\@x.com now";
+    expect(select(src, "Read https://x.com/a_b")).toMatchObject({ quote: "Read https\\://x.com/a\\_b", exact: true });
+    expect(select(src, "bob@x.com now")).toMatchObject({ quote: "bob\\@x.com now", exact: true });
+  });
 });
 
 describe("source → highlights", () => {

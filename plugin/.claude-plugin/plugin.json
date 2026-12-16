@@ -1,0 +1,5 @@
+{
+  "name": "bix-ai",
+  "version": "1.0.0",
+  "description": "How to work inside ai.Bix: when to start agents, and a guard that keeps page lookups on the public internet."
+}

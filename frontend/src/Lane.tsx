@@ -5,18 +5,21 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Message } from "./api";
 import { docFor } from "./anchors/dom";
 import { Markdown } from "./Markdown";
-import { laneKey, laneMessages, marksFor, short, useApp, type Lane } from "./state";
+import { Shape } from "./Status";
+import { agentOf, laneKey, laneMessages, marksFor, short, useApp, type Lane } from "./state";
 
 export function Messages({ lane }: { lane: Lane }) {
   const { full } = useApp();
   if (!full) return null;
   const msgs = laneMessages(full, lane);
-  const folds = full.threads.filter((t) => t.parent_thread_id === lane && t.status === "done");
+  // An agent's title line in the reply already does a fold row's job.
+  const folds = full.threads.filter((t) => t.parent_thread_id === lane && t.status === "done" && !agentOf(t));
   return (
     <div className="messages">
       {msgs.map((m) => (
         <div key={m.id}>
-          <MessageView message={m} />
+          {m.role === "user" && lane !== null && agentOf(full.threads.find((t) => t.id === lane))
+            ? <Brief text={m.content} /> : <MessageView message={m} />}
           {folds.filter((t) => t.folded_after_message_id === m.id).map((t) => <Fold key={t.id} threadId={t.id} />)}
         </div>
       ))}
@@ -30,9 +33,26 @@ function Fold({ threadId }: { threadId: number }) {
   if (!t) return null;
   return (
     <button className="fold" onClick={() => actions.openThread(threadId)}>
-      <span className="shape shape-done" aria-hidden="true" />
+      <Shape status="done" />
       <span className="fold-label">Thread folded here:</span> {short(t.summary ?? "", 160)}
     </button>
+  );
+}
+
+const LONG_BRIEF = 280;
+
+/** What ai.Bix asked an agent to do. Not the user's words, so it doesn't look like them. */
+function Brief({ text }: { text: string }) {
+  const long = text.length > LONG_BRIEF || text.split("\n").length > 5;
+  const [open, setOpen] = useState(!long);
+  return (
+    <section className="brief" aria-label="Brief from ai.Bix">
+      <span className="bix-label">Brief from ai.Bix</span>
+      <p className={open ? undefined : "clamped"}>{text}</p>
+      {long ? (
+        <button className="linkish" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show all"}</button>
+      ) : null}
+    </section>
   );
 }
 
@@ -48,11 +68,13 @@ function MessageView({ message: m }: { message: Message }) {
   const readOnly = thread?.status === "done";
   const thinking = live.thinking[m.id];
 
-  const onMark = (ids: number[]) => {
-    if (window.getSelection()?.isCollapsed === false) return; // selecting, not clicking
+  const stopped = agentOf(thread)?.state === "stopped";
+
+  const onMark = (ids: number[], opts?: { keyboard: boolean }) => {
+    if (!opts?.keyboard && window.getSelection()?.isCollapsed === false) return; // selecting, not clicking
     const anchors = ids.map((id) => full.anchors.find((a) => a.id === id)).filter((a) => a !== undefined);
     const pick = anchors.find((a) => a.kind === "thread") ?? anchors.find((a) => a.kind === "note") ?? anchors[0];
-    if (pick) actions.openAnchor(pick.id, { scroll: false });
+    if (pick) actions.openAnchor(pick.id, { focus: opts?.keyboard });
   };
 
   return (
@@ -85,7 +107,7 @@ function MessageView({ message: m }: { message: Message }) {
         {m.status === "streaming" && live.status[m.id] ? <span className="mono">{live.status[m.id]}</span> : null}
         {m.status === "error" ? (
           <span className="err" role="alert">
-            <span className="shape shape-warn" aria-hidden="true">!</span> {m.error ?? "Failed"}
+            <Shape status={stopped ? "stopped" : "failed"} /> {m.error ?? "Failed"}
           </span>
         ) : null}
         {m.role === "assistant" && m.model ? (

@@ -1,19 +1,13 @@
 """Running a model turn: context in, typed events out, results stored.
 
 run_model drives the tool loop for one (mode, model) and fills an Outcome;
-stream_reply wraps it as the SSE stream of docs/api.md and stores the reply;
-summarise_thread uses it for the one-shot summary when a thread is marked
-done. Every call ends in finish(): the reply row (if any), a `spend` row and
-one `turn` log line (format in docs/api.md's appendix).
-
-finish() is synchronous on purpose: it also runs while a disconnected
-client's stream is being cancelled, where an await would be cancelled too.
+stream_reply wraps it as the SSE stream of docs/api.md and stores the reply,
+with any agents it starts going to agent_threads.py; summarise_thread uses it
+for the one-shot summary when a thread is marked done.
 """
 import json
 import logging
-import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
 
 import apptools
 import config
@@ -21,31 +15,13 @@ import context
 import db
 import models
 import openrouter
+from agent_threads import AgentThreads
+from outcome import Outcome, finish, payload
 from sse import sse, with_progress
-from streaming.events import (
-    Event, ProviderError, Status, TextDelta, ThinkingDelta, ToolCall, ToolResult, TurnEnd, Usage,
-)
+from streaming.events import AnyAgentEvent, Event, ProviderError, Status, TimeLimitReached
 from streaming.loop import run_tool_loop
 
 log = logging.getLogger("router")
-turn_log = logging.getLogger("turn")
-
-
-@dataclass
-class Outcome:
-    text: str = ""
-    error: str | None = None
-    quota: bool = False
-    input_tokens: int = 0
-    output_tokens: int = 0
-    estimated: bool = False
-    ttft_ms: int = 0
-    stop: str = ""
-    usd: float = 0.0
-    started: float = field(default_factory=time.monotonic)
-
-    def elapsed_ms(self) -> int:
-        return round((time.monotonic() - self.started) * 1000)
 
 
 async def _openrouter_refusal(model: str, ctx: context.Context) -> tuple[str | None, dict | None]:
@@ -83,63 +59,12 @@ async def run_model(out: Outcome, *, mode: str, model: str, ctx: context.Context
     if mode == "local":
         events = with_progress(events, config.PROGRESS_HEARTBEAT_SECONDS, Status, label=model)
     async for ev in events:
-        if isinstance(ev, TextDelta):
-            if not out.text:
-                out.ttft_ms = out.elapsed_ms()
-            out.text += ev.text
-        elif isinstance(ev, Usage):
-            out.input_tokens, out.output_tokens, out.estimated = (
-                ev.input_tokens, ev.output_tokens, ev.estimated)
-        elif isinstance(ev, ProviderError):
-            out.error, out.quota = ev.message, ev.quota
-        elif isinstance(ev, TurnEnd):
-            out.stop = ev.stop
+        out.add(ev)
         yield ev
     if mode == "api":
         out.usd = models.claude_cost_usd(model, out.input_tokens, out.output_tokens)
     elif mode == "openrouter":
         out.usd = openrouter.estimate_cost_usd(info, out.input_tokens, out.output_tokens)
-
-
-def _log_value(v: object) -> str:
-    return "-" if v is None else str(v)
-
-
-def finish(out: Outcome, *, kind: str, conv_id: int, thread_id: int | None,
-           message_id: int | None, mode: str, model: str) -> None:
-    status = "error" if out.error else "complete"
-    if message_id is not None:
-        db.run_sync(db.finish_message, message_id, content=out.text, status=status,
-                    error=out.error, input_tokens=out.input_tokens,
-                    output_tokens=out.output_tokens, estimated=out.estimated)
-    db.run_sync(db.record_spend, mode, model, out.input_tokens, out.output_tokens, out.usd)
-    line = (f"kind={kind} conv={conv_id} thread={_log_value(thread_id)} msg={_log_value(message_id)} "
-            f"mode={mode} model={model} status={status} in={out.input_tokens} "
-            f"out={out.output_tokens} est={int(out.estimated)} ttft_ms={out.ttft_ms} "
-            f"elapsed_ms={out.elapsed_ms()} usd={out.usd:.6f}")
-    if out.error:
-        err = " ".join(out.error.split()).replace('"', "'")[:300]
-        turn_log.error('%s err="%s"', line, err)
-    else:
-        turn_log.info("%s", line)
-        if out.stop == "max_tokens":
-            log.warning("reply cut off at max_tokens conv=%s msg=%s", conv_id, message_id)
-
-
-def _event_sse(ev: Event) -> str | None:
-    if isinstance(ev, TextDelta):
-        return sse("text", {"text": ev.text})
-    if isinstance(ev, ThinkingDelta):
-        return sse("thinking", {"text": ev.text})
-    if isinstance(ev, Status):
-        return sse("status", {"message": ev.message})
-    if isinstance(ev, ToolCall):
-        return sse("tool_call", {"id": ev.id, "name": ev.name, "input": ev.input})
-    if isinstance(ev, ToolResult):
-        return sse("tool_result", {"id": ev.id, "content": ev.content, "is_error": ev.is_error})
-    if isinstance(ev, ProviderError):
-        return sse("error", {"message": ev.message, "quota": ev.quota})
-    return None   # Usage and TurnEnd are reported once, by stream_reply
 
 
 async def stream_reply(*, conv_id: int, thread_id: int | None, user_id: int, reply_id: int,
@@ -149,6 +74,7 @@ async def stream_reply(*, conv_id: int, thread_id: int | None, user_id: int, rep
     yield sse("user_message", await db.run(db.get_message, user_id))
     yield sse("assistant_message", await db.run(db.get_message, reply_id))
     out = Outcome()
+    agents = AgentThreads(conv_id, reply_id, out)
     kind = "main" if thread_id is None else "thread"
     try:
         build: Callable[..., context.Context] = (
@@ -157,9 +83,19 @@ async def stream_reply(*, conv_id: int, thread_id: int | None, user_id: int, rep
         run = apptools.RunContext(conv_id, thread_id, reply_id)
         async for ev in run_model(out, mode=mode, model=model, ctx=ctx, run=run,
                                   max_tokens=config.MAX_TOKENS):
-            chunk = _event_sse(ev)
-            if chunk:
-                yield chunk
+            if isinstance(ev, AnyAgentEvent):
+                for chunk in agents.handle(ev):
+                    yield chunk
+                continue
+            if isinstance(ev, ProviderError):
+                for chunk in agents.end_all("stopped" if isinstance(ev, TimeLimitReached) else "failed",
+                                            ev.message):
+                    yield chunk
+            named = payload(ev)
+            if named:
+                yield sse(*named)
+        for chunk in agents.end_all("failed", "the reply ended before this agent did"):
+            yield chunk
         if not out.error:
             yield sse("usage", {"input_tokens": out.input_tokens, "output_tokens": out.output_tokens,
                                 "estimated": out.estimated, "ttft_ms": out.ttft_ms,
@@ -167,11 +103,14 @@ async def stream_reply(*, conv_id: int, thread_id: int | None, user_id: int, rep
     except Exception as e:
         log.exception("turn failed conv=%s msg=%s", conv_id, reply_id)
         out.error = f"{e.__class__.__name__}: {e}"
+        for chunk in agents.end_all("failed", out.error):
+            yield chunk
         yield sse("error", {"message": out.error, "quota": False})
     except BaseException:
         out.error = out.error or "interrupted"   # client gone: keep what arrived
         raise
     finally:
+        agents.end_all("stopped", "interrupted")   # any left: the client is gone
         finish(out, kind=kind, conv_id=conv_id, thread_id=thread_id, message_id=reply_id,
                mode=mode, model=model)
     yield sse("done", {"user_message_id": user_id, "assistant_message_id": reply_id,
