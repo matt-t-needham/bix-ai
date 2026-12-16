@@ -33,7 +33,8 @@ export interface Run {
 
 export type RNode =
   | { t: "run"; run: number }
-  | { t: "el"; tag: string; attrs?: Record<string, string>; children: RNode[] };
+  /** `at`: a paragraph's source offset, which is how an agent's title line is found. */
+  | { t: "el"; tag: string; attrs?: Record<string, string>; children: RNode[]; at?: number };
 
 /** An inline container (bold, emphasis, strikethrough, link, inline code):
  * its whole source range and the source range of its visible text. */
@@ -123,12 +124,32 @@ export function buildDoc(source: string): Doc {
     return { t: "run", run: runs.length - 1 };
   };
 
-  const pos = (n: Nodes): [number, number] => [
-    n.position?.start.offset ?? 0,
-    n.position?.end.offset ?? 0,
-  ];
+  // An address the source escapes (https\://…) still becomes a link, but in a pass over the
+  // finished tree: the link and the text around it come out without positions. `place` finds
+  // those again, in order, between the neighbours that do have one.
+  const placed = new Map<Nodes, [number, number]>();
+  const pos = (n: Nodes): [number, number] =>
+    n.position ? [n.position.start.offset ?? 0, n.position.end.offset ?? 0] : placed.get(n) ?? [0, 0];
 
-  const kids = (n: Parents): RNode[] => n.children.flatMap((c) => walk(c));
+  const place = (n: Parents) => {
+    let [from, to] = pos(n);
+    n.children.forEach((c, i) => {
+      if (!c.position) {
+        const next = n.children.slice(i + 1).find((x) => x.position);
+        const limit = next ? pos(next)[0] : to;
+        const visible = c.type === "text" ? c.value
+          : c.type === "link" ? c.children.map((x) => (x.type === "text" ? x.value : "")).join("") : "";
+        const found = align(visible, source, from, limit);
+        placed.set(c, [found.srcStart[0] ?? from, found.srcEnd[visible.length - 1] ?? from]);
+      }
+      from = pos(c)[1];
+    });
+  };
+
+  const kids = (n: Parents): RNode[] => {
+    if (n.children.some((c) => !c.position)) place(n);
+    return n.children.flatMap((c) => walk(c));
+  };
 
   const el = (tag: string, children: RNode[], attrs?: Record<string, string>): RNode[] => [
     attrs ? { t: "el", tag, attrs, children } : { t: "el", tag, children },
@@ -156,7 +177,7 @@ export function buildDoc(source: string): Doc {
       case "root":
         return kids(n);
       case "paragraph":
-        return el("p", kids(n));
+        return [{ t: "el", tag: "p", children: kids(n), at: start }];
       case "heading":
         return el(`h${Math.min(n.depth + 2, 6)}`, kids(n));
       case "thematicBreak":
