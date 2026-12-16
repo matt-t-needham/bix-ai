@@ -70,6 +70,10 @@ button:disabled { cursor: default; opacity: 0.45; }
 .conv-title { font-size: clamp(1.7rem, 5vw, 2.4rem); margin: 28px 0 18px; overflow-wrap: anywhere; }
 
 /* Room for the model picker between the top bar's buttons on a phone. */
+@media (max-width: 479.98px) {
+  .top .bix-site { display: none; }
+  .picker { max-width: none; }
+}
 @media (max-width: 899.98px) {
   .top { gap: 4px; }
   .top .ghost { padding: 0 6px; }
@@ -259,7 +263,7 @@ textarea.note {
 .save { display: inline-flex; align-items: center; gap: 6px; }
 
 @media (min-width: 900px) {
-  :root { --panel-w: min(34rem, 44vw); }
+  :root { --panel-w: min(34rem, 44vw); --top-h: calc(52px + env(safe-area-inset-top)); }
   .panel {
     inset: 0 0 0 auto; width: var(--panel-w);
     z-index: 15;
@@ -278,8 +282,12 @@ textarea.note {
   .panel[data-inset="3"] { width: calc(var(--panel-w) - 96px); }
   .panel[data-inset="4"] { width: calc(var(--panel-w) - 128px); }
   /* ≥ 1200px the main column narrows to the space left of the stack;
-     900-1200px the stack overlays it. */
+     900-1200px the stack overlays it, below the top bar so that the
+     model picker and Settings stay in reach. */
+  .top { min-height: var(--top-h); }
+  .panel:not(.settings) { top: var(--top-h); }
   @media (min-width: 1200px) {
+    .panel:not(.settings) { top: 0; }
     .app[data-panels="1"] .main { padding-right: var(--panel-w); }
   }
 }
