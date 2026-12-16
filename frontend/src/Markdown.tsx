@@ -4,17 +4,21 @@
 // is untrusted: nothing here sets HTML, raw HTML in the markdown shows as
 // text, links are http(s)/mailto only and images are never loaded.
 
-import { createElement, memo, type ReactNode } from "react";
+import { createElement, memo, type KeyboardEvent, type ReactNode } from "react";
+import type { AgentState } from "./api";
+import { Status } from "./Status";
 import { segments, type Doc, type Mark, type RNode } from "./anchors/sourcemap";
 
 export interface MarkInfo extends Mark {
   className: string;
+  /** Set on an agent's title line. */
+  agent?: AgentState;
 }
 
 interface Props {
   doc: Doc;
   marks: MarkInfo[];
-  onMark?: (ids: number[]) => void;
+  onMark?: (ids: number[], opts?: { keyboard: boolean }) => void;
 }
 
 function renderRun(doc: Doc, i: number, marks: MarkInfo[], onMark: Props["onMark"]): ReactNode[] {
@@ -36,7 +40,10 @@ function renderRun(doc: Doc, i: number, marks: MarkInfo[], onMark: Props["onMark
         key={`m${i}:${seg.from}`}
         className={top?.className}
         data-anchors={seg.marks.join(" ")}
-        onClick={() => onMark?.(covering.map((m) => m.id))}
+        onClick={(e) => {
+          e.stopPropagation(); // inside an agent's line, which would answer too
+          onMark?.(covering.map((m) => m.id));
+        }}
       >
         {text}
       </mark>
@@ -44,17 +51,44 @@ function renderRun(doc: Doc, i: number, marks: MarkInfo[], onMark: Props["onMark
   });
 }
 
-function renderNodes(doc: Doc, nodes: RNode[], marks: MarkInfo[], onMark: Props["onMark"], path: string): ReactNode[] {
+/** An agent's title line: one button for the whole line, with the agent's state after the
+ * title. The server writes the line as a paragraph of its own. The user's own anchors can
+ * sit inside it and still answer for themselves. */
+function AgentLine({ mark, onMark, children }: { mark: MarkInfo & { agent: AgentState }; onMark: Props["onMark"]; children: ReactNode }) {
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    onMark?.([mark.id], { keyboard: true });
+  };
+  return (
+    <p className="agent-line">
+      <span role="button" tabIndex={0} data-agent-anchor={mark.id} onClick={() => onMark?.([mark.id])} onKeyDown={onKey}>
+        <mark className={mark.className} data-anchors={mark.id}>{children}</mark>
+        <Status status={mark.agent} />
+      </span>
+    </p>
+  );
+}
+
+const isAgentMark = (m: MarkInfo): m is MarkInfo & { agent: AgentState } => m.agent !== undefined;
+
+function renderNodes(doc: Doc, nodes: RNode[], marks: MarkInfo[], onMark: Props["onMark"], path: string, inAgentLine = false): ReactNode[] {
   return nodes.flatMap((n, k): ReactNode[] => {
     if (n.t === "run") return renderRun(doc, n.run, marks, onMark);
     const key = `${path}.${k}`;
+    const agent = n.at === undefined ? undefined : marks.filter(isAgentMark).find((m) => m.start === n.at);
+    if (agent) {
+      const others = marks.filter((m) => m !== agent);
+      return [<AgentLine key={key} mark={agent} onMark={onMark}>{renderNodes(doc, n.children, others, onMark, key, true)}</AgentLine>];
+    }
     const props: Record<string, string> = { key };
     for (const [name, value] of Object.entries(n.attrs ?? {})) props[name === "class" ? "className" : name] = value;
+    if (inAgentLine) delete props.href; // the title opens the agent's thread, even where it reads as an address
     if (n.tag === "a" && props.href) {
       props.target = "_blank";
       props.rel = "noopener noreferrer";
     }
-    const children = renderNodes(doc, n.children, marks, onMark, key);
+    const children = renderNodes(doc, n.children, marks, onMark, key, inAgentLine);
     return [createElement(n.tag, props, ...(children.length ? children : []))];
   });
 }

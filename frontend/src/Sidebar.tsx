@@ -3,8 +3,8 @@
 
 import type { ReactNode } from "react";
 import type { Anchor, Conversation, Thread } from "./api";
-import { Status } from "./Panels";
-import { needsDot, short, shortQuote, useApp } from "./state";
+import { Status } from "./Status";
+import { agentOf, needsDot, short, shortQuote, useApp } from "./state";
 
 interface Props {
   level: 1 | 2;
@@ -87,10 +87,11 @@ function InThisChat() {
 
 function ThreadRow({ t, anchor, depth }: { t: Thread; anchor: Anchor | undefined; depth: number }) {
   const { actions } = useApp();
+  const agent = agentOf(t);
   return (
     <button className="side-item" style={{ paddingLeft: `${12 + depth * 14}px` }} onClick={() => anchor && actions.openAnchor(anchor.id, { scroll: true })}>
-      <span className="side-title">“{shortQuote(anchor?.quote ?? "", 60)}”</span>
-      <span className="side-sub"><Status status={t.status} />{t.summary ? ` · ${short(t.summary, 50)}` : ""}</span>
+      <span className="side-title">{agent ? agent.title : `“${shortQuote(anchor?.quote ?? "", 60)}”`}</span>
+      <span className="side-sub"><Status status={agent?.state ?? t.status} />{t.summary && !agent ? ` · ${short(t.summary, 50)}` : ""}</span>
     </button>
   );
 }

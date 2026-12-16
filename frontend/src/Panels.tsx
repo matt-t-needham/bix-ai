@@ -2,11 +2,12 @@
 // On a phone (< 900px) the top panel is full-screen with a back control.
 
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, type Anchor } from "./api";
+import { api, ApiError, type AgentState, type Anchor } from "./api";
 import { docFor } from "./anchors/dom";
 import { Composer, Messages } from "./Lane";
 import { Markdown } from "./Markdown";
-import { laneKey, laneMessages, useApp, useStickToBottom, type Panel } from "./state";
+import { Status, type StatusWord } from "./Status";
+import { agentOf, laneKey, laneMessages, useApp, useStickToBottom, type Panel } from "./state";
 
 /** The anchored passage, rendered the way its message is (markdown for replies). */
 function Quoted({ anchor }: { anchor: Anchor }) {
@@ -23,8 +24,25 @@ function Quoted({ anchor }: { anchor: Anchor }) {
 const MAX_STRIPS = 4;
 
 export function PanelStack({ stack, inert }: { stack: Panel[]; inert: boolean }) {
-  const { actions } = useApp();
+  const { full, actions } = useApp();
   const strips = Math.min(stack.length - 1, MAX_STRIPS);
+  const name = (p: Panel) => {
+    if (p.kind === "note") return "Note";
+    const agent = agentOf(full?.threads.find((t) => t.id === p.threadId));
+    return agent ? `Agent: ${agent.title}` : "Thread";
+  };
+
+  // Closing the panel that held the focus would drop it at the top of the page:
+  // put it back on the agent's line the panel belongs to.
+  const before = useRef(stack);
+  useEffect(() => {
+    const closed = before.current[stack.length];
+    before.current = stack;
+    if (closed?.kind !== "thread" || document.activeElement !== document.body) return;
+    const anchorId = full?.threads.find((t) => t.id === closed.threadId)?.anchor_id;
+    document.querySelector<HTMLElement>(`[data-agent-anchor="${anchorId}"]`)?.focus({ preventScroll: true });
+  }, [stack]);
+
   return (
     <>
       {stack.map((p, i) => (
@@ -34,7 +52,7 @@ export function PanelStack({ stack, inert }: { stack: Panel[]; inert: boolean })
           // Strips this panel's left edge sits in from the stack's left edge:
           // the oldest panel shown is 0, the top one `strips`.
           data-inset={strips - Math.min(stack.length - 1 - i, strips)}
-          aria-label={p.kind === "thread" ? "Thread" : "Note"}
+          aria-label={name(p)}
           inert={inert}
           onClick={i === stack.length - 1 ? undefined : () => actions.popTo(i + 1)}
         >
@@ -45,29 +63,42 @@ export function PanelStack({ stack, inert }: { stack: Panel[]; inert: boolean })
   );
 }
 
-function PanelHead({ title, status }: { title: string; status?: "open" | "done" }) {
+function PanelHead({ title, status, agent = false }: { title: string; status?: StatusWord; agent?: boolean }) {
   const { actions } = useApp();
   return (
     <header className="panel-head">
       <button className="ghost back" onClick={() => actions.closePanel()} aria-label="Back">
         <span aria-hidden="true">‹</span> Back
       </button>
-      <span className="bix-label">{title}</span>
+      <span className={agent ? "agent-title" : "bix-label"}>{title}</span>
       {status ? <Status status={status} /> : <span />}
     </header>
   );
 }
 
-export function Status({ status }: { status: "open" | "done" }) {
+function ThreadPanel({ threadId }: { threadId: number }) {
+  const { full } = useApp();
+  const agent = agentOf(full?.threads.find((t) => t.id === threadId));
+  return agent ? <AgentPanel threadId={threadId} {...agent} /> : <UserThreadPanel threadId={threadId} />;
+}
+
+/** An agent's thread is read-only: its brief, then its reply as it arrives. */
+function AgentPanel({ threadId, title, state }: { threadId: number; title: string; state: AgentState }) {
+  const { full, live } = useApp();
+  const reply = full ? laneMessages(full, threadId).at(-1) : undefined;
+  const status = reply ? live.status[reply.id] ?? "" : "";
+  const scrollRef = useStickToBottom(`${reply?.content.length ?? 0}:${reply?.status}:${status}`);
   return (
-    <span className={`status status-${status}`}>
-      <span className={`shape shape-${status}`} aria-hidden="true" />
-      {status}
-    </span>
+    <>
+      <PanelHead title={title} status={state} agent />
+      <div className="panel-scroll" ref={scrollRef}>
+        <Messages lane={threadId} />
+      </div>
+    </>
   );
 }
 
-function ThreadPanel({ threadId }: { threadId: number }) {
+function UserThreadPanel({ threadId }: { threadId: number }) {
   const { full, busy, actions } = useApp();
   const [marking, setMarking] = useState(false);
   const thread = full?.threads.find((t) => t.id === threadId);

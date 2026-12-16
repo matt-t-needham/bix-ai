@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api, messageOf, streamTurn,
-  type AnchorKind, type Choice, type Conversation, type ConversationFull, type Message, type ModelsCatalogue, type Mode,
+  type AnchorKind, type Choice, type Conversation, type ConversationFull, type ModelsCatalogue, type Mode,
 } from "./api";
 import { docFor, pickSelection } from "./anchors/dom";
 import type { Doc } from "./anchors/sourcemap";
@@ -15,11 +15,14 @@ import { SelectionMenu, type MenuState } from "./SelectionMenu";
 import { SettingsPanel } from "./SettingsPanel";
 import { Sidebar } from "./Sidebar";
 import {
-  Ctx, laneKey, laneOfMessage, needsDot, patchMessage, threadChain, threadOfAnchor, useStickToBottom, withMessage,
+  Ctx, laneKey, laneOfMessage, needsDot, threadChain, threadOfAnchor, useStickToBottom,
   type Actions, type AppState, type Lane, type Live, type Panel,
 } from "./state";
+import { foldTurn, NEW_TURN, withTurn, type Turn } from "./turn";
 
 const WIDE = "(min-width: 900px)";
+/** How often to ask again about a reply that is running but isn't streaming to this page. */
+const CATCH_UP_MS = 1500;
 const MODES: Mode[] = ["local", "pro", "api", "openrouter"];
 
 function convFromPath(): number | null {
@@ -49,6 +52,11 @@ export function App() {
 
   const fullRef = useRef(full);
   fullRef.current = full;
+  const convIdRef = useRef(convId);
+  convIdRef.current = convId;
+  /** The replies streaming to this page, each in its conversation. */
+  const turns = useRef(new Map<symbol, { conv: number; turn: Turn }>());
+  const reloads = useRef({ asked: 0, shown: 0 });
   const menuRef = useRef(menu);
   menuRef.current = menu;
   const settingsRef = useRef(settings);
@@ -67,15 +75,36 @@ export function App() {
     }
   }, [fail]);
 
-  const reload = useCallback(async (id: number) => {
+  const load = useCallback(async (id: number) => {
+    const n = ++reloads.current.asked;
+    // The server's copy can be older than what has streamed here, so every reply that was
+    // streaming at any point during the request stays on top of it.
+    const streaming = new Map(turns.current);
     try {
       const f = await api.conversation(id);
-      setFull((cur) => (cur === null || cur.conversation.id === id ? f : cur));
+      if (convIdRef.current !== id || n < reloads.current.shown) return;
+      reloads.current.shown = n;
+      for (const [key, t] of turns.current) streaming.set(key, t);
+      setFull([...streaming.values()].filter((t) => t.conv === id).reduce((full, t) => withTurn(full, t.turn), f));
     } catch (e) {
       fail(`Couldn't load the chat: ${messageOf(e)}`);
     }
+  }, [fail]);
+
+  const reload = useCallback(async (id: number) => {
+    await load(id);
     void refreshList();
-  }, [fail, refreshList]);
+  }, [load, refreshList]);
+
+  // A reply still running on the server that isn't streaming here (the page was reloaded, Stop
+  // was pressed a moment ago, another device sent it): ask again until it has ended.
+  useEffect(() => {
+    if (!full) return;
+    const here = new Set([...turns.current.values()].flatMap((t) => t.turn.messages.map((m) => m.id)));
+    if (!full.messages.some((m) => m.status === "streaming" && !here.has(m.id))) return;
+    const timer = window.setTimeout(() => void load(full.conversation.id), CATCH_UP_MS);
+    return () => window.clearTimeout(timer);
+  }, [full, load]);
 
   // ── Boot and conversation switching ──────────────────────────────────────
   useEffect(() => {
@@ -110,58 +139,25 @@ export function App() {
     const ctrl = new AbortController();
     controllers.current.set(key, ctrl);
     setBusy((b) => new Set(b).add(key));
-    let replyId: number | null = null;
-    const patch = (f: (m: Message) => Message) => {
-      const id = replyId;
-      if (id !== null) setFull((cur) => cur && patchMessage(cur, id, f));
-    };
+    const id = Symbol(key);
+    let turn = NEW_TURN;
     try {
       for await (const ev of streamTurn(path, body, ctrl.signal)) {
-        switch (ev.event) {
-          case "user_message":
-            setFull((cur) => cur && withMessage(cur, ev.data));
-            break;
-          case "assistant_message":
-            replyId = ev.data.id;
-            setFull((cur) => cur && withMessage(cur, ev.data));
-            break;
-          case "text": {
-            const t = ev.data.text;
-            patch((m) => ({ ...m, content: m.content + t }));
-            break;
-          }
-          case "thinking": {
-            const id = replyId;
-            const t = ev.data.text;
-            if (id !== null) setLive((l) => ({ ...l, thinking: { ...l.thinking, [id]: (l.thinking[id] ?? "") + t } }));
-            break;
-          }
-          case "status": {
-            const id = replyId;
-            const s = ev.data.message;
-            if (id !== null) setLive((l) => ({ ...l, status: { ...l.status, [id]: s } }));
-            break;
-          }
-          case "usage": {
-            const u = ev.data;
-            patch((m) => ({ ...m, usage: { input_tokens: u.input_tokens, output_tokens: u.output_tokens, estimated: u.estimated } }));
-            break;
-          }
-          case "error": {
-            const msg = ev.data.quota ? `Pro limit reached: ${ev.data.message}` : ev.data.message;
-            patch((m) => ({ ...m, status: "error", error: msg }));
-            break;
-          }
-          case "done": {
-            const s = ev.data.status;
-            patch((m) => ({ ...m, status: s }));
-            break;
-          }
+        const next = foldTurn(turn, ev);
+        if (next.live !== turn.live) {
+          setLive((l) => ({
+            thinking: { ...l.thinking, ...next.live.thinking },
+            status: { ...l.status, ...next.live.status },
+          }));
         }
+        turn = next;
+        turns.current.set(id, { conv, turn });
+        setFull((cur) => (cur?.conversation.id === conv ? withTurn(cur, next) : cur));
       }
     } catch (e) {
       if (!isAbort(e)) fail(messageOf(e));
     } finally {
+      turns.current.delete(id);
       controllers.current.delete(key);
       setBusy((b) => {
         const n = new Set(b);
@@ -173,7 +169,7 @@ export function App() {
   }, [fail, reload]);
 
   // ── Opening anchors and panels ───────────────────────────────────────────
-  const openAnchorNow = useCallback((f: ConversationFull, anchorId: number, scroll: boolean) => {
+  const openAnchorNow = useCallback((f: ConversationFull, anchorId: number, { scroll = false, focus = false } = {}) => {
     const anchor = f.anchors.find((a) => a.id === anchorId);
     if (!anchor) return;
     const lane = laneOfMessage(f, anchor.message_id);
@@ -188,6 +184,7 @@ export function App() {
       setStack(base);
     }
     if (!window.matchMedia(WIDE).matches) setDrawer(false);
+    if (focus) window.setTimeout(() => document.querySelector<HTMLElement>(".panel.is-top .back")?.focus(), 60);
     if (scroll || anchor.kind === "bookmark") {
       // After the panels render: bring the passage into view and flash it.
       window.setTimeout(() => {
@@ -201,7 +198,7 @@ export function App() {
 
   useEffect(() => {
     if (pendingOpen !== null && full?.anchors.some((a) => a.id === pendingOpen)) {
-      openAnchorNow(full, pendingOpen, false);
+      openAnchorNow(full, pendingOpen);
       setPendingOpen(null);
     }
   }, [full, pendingOpen, openAnchorNow]);
@@ -250,7 +247,7 @@ export function App() {
       await reload(convId);
     },
     openAnchor(anchorId, opts) {
-      if (fullRef.current) openAnchorNow(fullRef.current, anchorId, opts?.scroll ?? false);
+      if (fullRef.current) openAnchorNow(fullRef.current, anchorId, opts);
     },
     openThread(threadId) {
       const f = fullRef.current;

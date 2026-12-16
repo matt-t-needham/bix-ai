@@ -2,7 +2,7 @@
 // conversation (lanes, thread chains, marks).
 
 import { createContext, useContext, useEffect, useLayoutEffect, useRef } from "react";
-import type { Anchor, Choice, ConversationFull, Message, Thread } from "./api";
+import type { AgentState, Anchor, Choice, ConversationFull, Message, Thread } from "./api";
 import type { MarkInfo } from "./Markdown";
 
 /** A lane is the main thread (null) or one thread's id. */
@@ -20,7 +20,8 @@ export interface Actions {
   stop(lane: Lane): void;
   edit(message: Message, content: string): Promise<void>;
   switchVersion(message: Message, delta: -1 | 1): Promise<void>;
-  openAnchor(anchorId: number, opts?: { scroll?: boolean }): void;
+  /** `focus`: opened from the keyboard, so the focus goes along into the panel. */
+  openAnchor(anchorId: number, opts?: { scroll?: boolean; focus?: boolean }): void;
   openThread(threadId: number): void;
   closePanel(): void;
   /** Keep only the first `n` panels. */
@@ -71,6 +72,11 @@ export function threadOfAnchor(full: ConversationFull, anchorId: number): Thread
   return full.threads.find((t) => t.anchor_id === anchorId);
 }
 
+/** Set when the thread is an agent's, null when it's one of the user's own. */
+export function agentOf(t: Thread | null | undefined): { title: string; state: AgentState } | null {
+  return t && t.agent_title !== null && t.agent_state !== null ? { title: t.agent_title, state: t.agent_state } : null;
+}
+
 export function laneOfMessage(full: ConversationFull, messageId: number): Lane | undefined {
   const m = full.messages.find((x) => x.id === messageId);
   return m ? m.thread_id : undefined;
@@ -80,8 +86,10 @@ export function marksFor(full: ConversationFull, messageId: number): MarkInfo[] 
   return full.anchors
     .filter((a) => a.message_id === messageId && a.active && a.kind !== "questions")
     .map((a) => {
-      const done = a.kind === "thread" && threadOfAnchor(full, a.id)?.status === "done";
-      return { id: a.id, start: a.start, end: a.end, className: `hl hl-${a.kind}${done ? " is-done" : ""}` };
+      const thread = a.kind === "thread" ? threadOfAnchor(full, a.id) : undefined;
+      const agent = agentOf(thread);
+      const look = agent ? " hl-agent" : thread?.status === "done" ? " is-done" : "";
+      return { id: a.id, start: a.start, end: a.end, className: `hl hl-${a.kind}${look}`, agent: agent?.state };
     });
 }
 
@@ -96,10 +104,6 @@ export function withMessage(full: ConversationFull, m: Message): ConversationFul
     kept = kept.slice(0, at + 1);
   }
   return { ...full, messages: [...others, ...kept, m] };
-}
-
-export function patchMessage(full: ConversationFull, id: number, f: (m: Message) => Message): ConversationFull {
-  return { ...full, messages: full.messages.map((m) => (m.id === id ? f(m) : m)) };
 }
 
 /** Keep a scroll region pinned to the bottom while it grows, unless the reader scrolled up. */
@@ -127,12 +131,12 @@ export function short(text: string, n = 80): string {
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 }
 
-/** A quoted passage for a list row: inline markdown delimiters dropped
- *  (links keep their text). The stored quote stays exact; this is display only. */
+/** A quoted passage for a list row: inline markdown delimiters and escapes
+ *  dropped (links keep their text). The stored quote stays exact; this is display only. */
 export function shortQuote(text: string, n = 80): string {
   const plain = text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/(\*\*|__|~~|\*|`)/g, "");
+    .replace(/\\([!-/:-@[-`{-~])|\*\*|__|~~|\*|`/g, "$1");
   return short(plain, n);
 }
 
