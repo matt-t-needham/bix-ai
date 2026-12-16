@@ -64,8 +64,10 @@ docker run --rm -u 1000:1000 -e HOME=/tmp -v "$PWD/frontend:/w" -w /w node:22-al
   and `test` depends on the `frontend` stage (typecheck, vitest, build).
 - Frontend map: `src/anchors/sourcemap.ts` (rendered text ↔ markdown-source offsets,
   the part anchors depend on; its tests pin the rules), `anchors/dom.ts` (DOM selection
-  → source range), `Markdown.tsx` (renders the map, no raw HTML), `App.tsx` (state,
-  streaming), `Lane.tsx`, `Panels.tsx`, `Sidebar.tsx`. `public/bix.css` and
+  → source range), `Markdown.tsx` (renders the map, no raw HTML; an agent's title
+  line is one button), `turn.ts` (folds a reply's events, its agents' included, and lays them
+  over the server's copy), `App.tsx` (state, streaming), `Lane.tsx`, `Panels.tsx`,
+  `Sidebar.tsx`, `Status.tsx` (state shapes and words). `public/bix.css` and
   `public/favicon.svg` are copies of `bix/`'s: the CSP only allows same-origin styles
   and images. Refresh them when the suite look changes.
 - The suite is fully offline: HTTP clients (`models.client_factory`) and the `claude`
