@@ -113,7 +113,7 @@ function MessageView({ message: m }: { message: Message }) {
         {m.role === "assistant" && m.model ? (
           <span className="mono">
             {m.model}
-            {m.usage ? ` · ${m.usage.output_tokens}${m.usage.estimated ? "~" : ""} tok` : ""}
+            {m.usage ? ` · ${m.usage.estimated ? "~" : ""}${m.usage.output_tokens} tok` : ""}
           </span>
         ) : null}
         {m.version_count > 1 ? (

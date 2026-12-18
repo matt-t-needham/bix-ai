@@ -107,6 +107,14 @@ def test_a_failed_summary_leaves_the_thread_open(api, upstream):
     assert api.get(f"/api/conversations/{conv['id']}").json()["threads"][0]["status"] == "open"
 
 
+def test_a_reply_that_failed_before_its_tokens_were_counted_has_no_usage(api, upstream):
+    conv = api.post("/api/conversations", json={}).json()
+    upstream.turns.append(["data: {\"error\": \"model unloaded\"}"])
+    send(api, f"/api/conversations/{conv['id']}/messages", "q")
+    reply = api.get(f"/api/conversations/{conv['id']}").json()["messages"][-1]
+    assert (reply["status"], reply["usage"]) == ("error", None)   # not "0 tok"
+
+
 def test_anchor_quote_must_match_utf16_offsets(api, upstream):
     conv = api.post("/api/conversations", json={}).json()
     upstream.turns.append(ollama_text("🙂 smile"))
