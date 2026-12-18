@@ -96,6 +96,8 @@ text (Markdown syntax stripped, links reduced to their text), cut on a word boun
   thread, each in order. The active path follows the newest version of each message.
 - `status` is `complete`, `streaming` (a reply in progress) or `error` (with `error`
   text; `content` holds whatever arrived). Only `complete` messages can be anchored.
+- `usage` is null on user messages and on a reply whose tokens were never reported: one
+  still streaming, or one that failed or was stopped first.
 - `anchors` lists every anchor in the conversation, including those on older versions;
   `active: false` means its message is no longer on an active path (it was edited).
 - `kind`: `thread`, `note`, `bookmark`, or `questions` (server-made, phase 2).

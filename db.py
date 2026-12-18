@@ -236,8 +236,9 @@ def touch_conversation(conn: sqlite3.Connection, conv_id: int) -> None:
 def message_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     count = conn.execute("SELECT COUNT(*) FROM messages WHERE version_group = ?",
                          (row["version_group"],)).fetchone()[0]
+    # Both counts 0: the reply ended before the provider reported any. Unknown, not zero.
     usage = None
-    if row["role"] == "assistant" and row["output_tokens"] is not None:
+    if row["role"] == "assistant" and (row["input_tokens"] or row["output_tokens"]):
         usage = {"input_tokens": row["input_tokens"] or 0, "output_tokens": row["output_tokens"],
                  "estimated": bool(row["tokens_estimated"])}
     return {
