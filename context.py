@@ -8,7 +8,8 @@ The rules (plan "What the model sees"):
   why it has none. It stands alone (no ids), so any model can use it.
 - Thread turn: main messages up to and including the anchored message; the
   quoted text; the chain of parent threads (each up to the message the next
-  one hangs off); this thread's messages. Nothing later on the main thread.
+  one hangs off); this thread's messages; the open question items in any of those.
+  Nothing later on the main thread.
 - Notes and bookmarks never reach the model.
 
 This module only reads rows. It returns (system, messages) with messages in
@@ -32,6 +33,12 @@ THREAD_SYSTEM = (
     "starts from."
 )
 
+QUESTIONS_SYSTEM = (
+    "You asked the user these questions earlier and they are still open. When the user's latest "
+    "message answers one, or says to drop it, call `mark_question_answered` with its id before you "
+    "write your reply. Leave the others open. Never mention the ids or the marking to the user."
+)
+
 SUMMARY_SYSTEM = (
     "Summarise this side thread in two to four sentences: what was asked about the quoted "
     "passage and what was concluded or decided. Plain prose, no preamble."
@@ -42,6 +49,7 @@ SUMMARY_SYSTEM = (
 class Context:
     system: str
     messages: list[dict]
+    questions: frozenset[int] = frozenset()   # the open ones it lists, by id
 
 
 # An item is (role, text, at): `at` is the id of the lane message it is, or
@@ -137,16 +145,16 @@ def _main(conn: sqlite3.Connection, conv_id: int, upto: int | None = None) -> li
     return items
 
 
-def _open_questions(conn: sqlite3.Connection, conv_id: int) -> str:
-    active = {m["id"] for m in db.active_path(conn, conv_id, None)}
-    rows = conn.execute(
-        "SELECT q.id, q.text, a.message_id FROM question_items q JOIN anchors a ON a.id = q.anchor_id "
-        "WHERE a.conversation_id = ? AND q.state = 'open' ORDER BY q.anchor_id, q.idx",
-        (conv_id,)).fetchall()
-    lines = [f"- [q{r['id']}] {r['text']}" for r in rows if r["message_id"] in active]
-    if not lines:
-        return ""
-    return "\n\nOpen questions in this conversation (id, text):\n" + "\n".join(lines)
+def _with_questions(conn: sqlite3.Connection, conv_id: int, seen: set[int], system: str,
+                    messages: list[dict]) -> Context:
+    """The context, plus the questions still open in the messages `seen`."""
+    still = [q for q in db.question_items(conn, conv_id)
+             if q["state"] == "open" and q["message_id"] in seen]
+    if not still:
+        return Context(system, messages)
+    lines = "\n".join(f"- id {q['id']}: {q['text']}" for q in still)
+    return Context(f"{system}\n\n{QUESTIONS_SYSTEM}\n{lines}", messages,
+                   frozenset(q["id"] for q in still))
 
 
 def _merge(items: list[Item]) -> list[dict]:
@@ -164,7 +172,8 @@ def _merge(items: list[Item]) -> list[dict]:
 
 def main_context(conn: sqlite3.Connection, conv_id: int) -> Context:
     db.get_conversation(conn, conv_id)
-    return Context(SYSTEM + _open_questions(conn, conv_id), _merge(_main(conn, conv_id)))
+    seen = {m["id"] for m in db.active_path(conn, conv_id, None)}
+    return _with_questions(conn, conv_id, seen, SYSTEM, _merge(_main(conn, conv_id)))
 
 
 def _thread_items(conn: sqlite3.Connection, thread: sqlite3.Row, upto: int | None) -> list[Item]:
@@ -183,9 +192,21 @@ def _thread_items(conn: sqlite3.Connection, thread: sqlite3.Row, upto: int | Non
     return items + _lane(conn, thread["conversation_id"], thread["id"], upto)
 
 
+def _seen_in_thread(conn: sqlite3.Connection, thread: sqlite3.Row) -> set[int]:
+    """The thread's messages, and each lane above it up to the message the next one hangs off."""
+    seen = {m["id"] for m in db.active_path(conn, thread["conversation_id"], thread["id"])}
+    while True:
+        _, msg = db.lane_of_thread(conn, thread)
+        seen |= {m["id"] for m in db.ancestry(conn, msg["id"])}
+        if msg["thread_id"] is None:
+            return seen
+        thread = db.get_thread_row(conn, msg["thread_id"])
+
+
 def thread_context(conn: sqlite3.Connection, thread_id: int) -> Context:
     thread = db.get_thread_row(conn, thread_id)
-    return Context(SYSTEM + THREAD_SYSTEM, _merge(_thread_items(conn, thread, None)))
+    return _with_questions(conn, thread["conversation_id"], _seen_in_thread(conn, thread),
+                           SYSTEM + THREAD_SYSTEM, _merge(_thread_items(conn, thread, None)))
 
 
 def summary_request(conn: sqlite3.Connection, thread_id: int) -> Context:

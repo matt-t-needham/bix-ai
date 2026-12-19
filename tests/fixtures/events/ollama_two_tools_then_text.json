@@ -34,6 +34,10 @@
     },
     {
       "type": "TextDelta",
+      "text": "\n\n"
+    },
+    {
+      "type": "TextDelta",
       "text": "done"
     },
     {

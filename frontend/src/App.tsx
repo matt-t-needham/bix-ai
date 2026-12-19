@@ -179,8 +179,8 @@ export function App() {
     if (anchor.kind === "thread") {
       const t = threadOfAnchor(f, anchorId);
       setStack(t ? [...base, { kind: "thread", threadId: t.id }] : base);
-    } else if (anchor.kind === "note") {
-      setStack([...base, { kind: "note", anchorId }]);
+    } else if (anchor.kind === "note" || anchor.kind === "questions") {
+      setStack([...base, { kind: anchor.kind, anchorId }]);
     } else {
       setStack(base);
     }
@@ -189,7 +189,7 @@ export function App() {
     if (scroll || anchor.kind === "bookmark") {
       // After the panels render: bring the passage into view and flash it.
       window.setTimeout(() => {
-        const el = document.querySelector(`mark[data-anchors~="${anchorId}"]`);
+        const el = document.querySelector(`[data-anchors~="${anchorId}"]`);
         el?.scrollIntoView({ block: "center", behavior: "smooth" });
         setFlash(anchorId);
         window.setTimeout(() => setFlash((cur) => (cur === anchorId ? null : cur)), 1800);
@@ -208,7 +208,7 @@ export function App() {
     if (convId !== null) return convId;
     try {
       const c = await api.createConversation(choice ?? {});
-      setFull({ conversation: c, messages: [], anchors: [], threads: [], drafts: [] });
+      setFull({ conversation: c, messages: [], anchors: [], threads: [], question_items: [], drafts: [] });
       setConvId(c.id);
       setLevel(2);
       return c.id;
@@ -279,6 +279,14 @@ export function App() {
     },
     noteSaved(anchor) {
       setFull((cur) => cur && { ...cur, anchors: cur.anchors.map((a) => (a.id === anchor.id ? anchor : a)) });
+    },
+    async setQuestion(id, state) {
+      try {
+        const item = await api.setQuestion(id, state);
+        setFull((cur) => cur && { ...cur, question_items: cur.question_items.map((q) => (q.id === id ? item : q)) });
+      } catch (e) {
+        fail(`Couldn't change the question: ${messageOf(e)}`);
+      }
     },
     async deleteAnchor(anchorId) {
       if (convId === null) return;

@@ -4,15 +4,16 @@ Streams a provider turn; when it ends asking for tools, runs them, appends
 the assistant turn and the results, and streams the next turn. Yields the
 providers' events (TurnEnd only once, at the very end), a ToolCall and
 ToolResult per tool run, and one Usage summed over all turns before the
-final TurnEnd. A failure is a ProviderError and ends the stream. Pro runs its
-own loop inside the CLI and always ends with stop="end", so it passes through.
+final TurnEnd. A later turn's text starts a new paragraph. A failure is a
+ProviderError and ends the stream. Pro runs its own loop inside the CLI and
+always ends with stop="end", so it passes through.
 """
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 from streaming.events import (
-    Event, Provider, ProviderError, ToolCall, ToolResult, ToolSpec, TurnEnd, Usage,
+    Event, Provider, ProviderError, TextDelta, ToolCall, ToolResult, ToolSpec, TurnEnd, Usage,
 )
 
 log = logging.getLogger("router")
@@ -28,12 +29,13 @@ async def run_tool_loop(provider: Provider, messages: list[dict], *, model: str,
     start = clock()
     current = list(messages)
     tokens_in = tokens_out = 0
-    estimated = False
+    estimated = wrote = False
     for turn in range(max_turns):
         if clock() - start > max_seconds:
             yield ProviderError(f"Stopped: the reply ran past the {round(max_seconds)} s limit.")
             return
         end: TurnEnd | None = None
+        gap = wrote   # this turn's text starts a new paragraph
         try:
             async for ev in provider.stream(current, model=model, system=system,
                                             tools=tools, max_tokens=max_tokens):
@@ -44,6 +46,10 @@ async def run_tool_loop(provider: Provider, messages: list[dict], *, model: str,
                 elif isinstance(ev, TurnEnd):
                     end = ev
                 else:
+                    if isinstance(ev, TextDelta) and ev.text:
+                        if gap:
+                            yield TextDelta("\n\n")
+                        wrote, gap = True, False
                     yield ev
                     if isinstance(ev, ProviderError):
                         return

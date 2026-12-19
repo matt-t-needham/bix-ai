@@ -197,7 +197,7 @@ mark { background: none; color: inherit; cursor: pointer; border-radius: 2px; }
 .agent-line .status { white-space: nowrap; user-select: none; -webkit-user-select: none; }
 .hl-note { border-bottom: 2px dashed var(--bix-text-muted, #7f849c); }
 .hl-bookmark { border-bottom: 2px dotted var(--bix-text-muted, #7f849c); }
-mark.flash { animation: flash 1.6s ease-out; }
+.flash { animation: flash 1.6s ease-out; }
 @keyframes flash { 0%, 60% { outline: 2px solid var(--bix-accent, #fab387); } 100% { outline: 2px solid transparent; } }
 
 .fold {
@@ -261,6 +261,13 @@ textarea.note {
   border: 1px solid var(--bix-border-strong, #45475a); border-radius: 10px;
   background: var(--bix-bg-sunken, #181825);
 }
+.questions { list-style: none; margin: 0; padding: 0; }
+.questions li {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px;
+  min-height: 44px; padding: 10px 0;
+  border-bottom: 1px solid var(--bix-border, #313244);
+}
+.questions p { margin: 0 0 3px; line-height: 1.45; overflow-wrap: anywhere; }
 .save { display: inline-flex; align-items: center; gap: 6px; }
 
 @media (min-width: 900px) {

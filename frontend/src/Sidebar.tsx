@@ -1,10 +1,10 @@
 // Left sidebar, two levels that slide: L1 the conversation list, L2 what's in
-// the current conversation (threads, notes, bookmarks).
+// the current conversation (threads, questions, notes, bookmarks).
 
 import type { ReactNode } from "react";
 import type { Anchor, Conversation, Thread } from "./api";
-import { Status } from "./Status";
-import { agentOf, needsDot, short, shortQuote, useApp } from "./state";
+import { Shape, Status } from "./Status";
+import { agentOf, needsDot, questionCount, short, shortQuote, useApp } from "./state";
 
 interface Props {
   level: 1 | 2;
@@ -52,6 +52,7 @@ function InThisChat() {
   const active = full.anchors.filter((a) => a.active);
   const byId = new Map(full.anchors.map((a) => [a.id, a]));
   const notes = active.filter((a) => a.kind === "note");
+  const lists = active.filter((a) => a.kind === "questions");
   const bookmarks = active.filter((a) => a.kind === "bookmark");
 
   const threadRows = (parent: number | null, depth: number): ReactNode[] =>
@@ -67,6 +68,10 @@ function InThisChat() {
       <section>
         <h3 className="bix-label">Threads</h3>
         {threads.length ? threads : <p className="hint">Select text in a reply to start one.</p>}
+      </section>
+      <section>
+        <h3 className="bix-label">Questions</h3>
+        {lists.length ? lists.map((a) => <QuestionsRow key={a.id} a={a} />) : <p className="hint">None yet.</p>}
       </section>
       <section>
         <h3 className="bix-label">Notes</h3>
@@ -92,6 +97,20 @@ function ThreadRow({ t, anchor, depth }: { t: Thread; anchor: Anchor | undefined
     <button className="side-item" style={{ paddingLeft: `${12 + depth * 14}px` }} onClick={() => anchor && actions.openAnchor(anchor.id, { scroll: true })}>
       <span className="side-title">{agent ? agent.title : `“${shortQuote(anchor?.quote ?? "", 60)}”`}</span>
       <span className="side-sub"><Status status={agent?.state ?? t.status} />{t.summary && !agent ? ` · ${short(t.summary, 50)}` : ""}</span>
+    </button>
+  );
+}
+
+/** Titled with the first question still open, so the row says what's waiting. */
+function QuestionsRow({ a }: { a: Anchor }) {
+  const { full, actions } = useApp();
+  const items = full?.question_items.filter((q) => q.anchor_id === a.id) ?? [];
+  const { open, words } = questionCount(items);
+  const title = items.find((q) => q.state === "open") ?? items[0];
+  return (
+    <button className="side-item" onClick={() => actions.openAnchor(a.id, { scroll: true })}>
+      <span className="side-title">{shortQuote(title?.text ?? "", 70)}</span>
+      <span className="side-sub"><span className="status"><Shape status={open ? "open" : "done"} /> {words}</span></span>
     </button>
   );
 }

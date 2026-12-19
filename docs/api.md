@@ -100,9 +100,9 @@ text (Markdown syntax stripped, links reduced to their text), cut on a word boun
   still streaming, or one that failed or was stopped first.
 - `anchors` lists every anchor in the conversation, including those on older versions;
   `active: false` means its message is no longer on an active path (it was edited).
-- `kind`: `thread`, `note`, `bookmark`, or `questions` (server-made, phase 2).
+- `kind`: `thread`, `note`, `bookmark`, or `questions` (server-made; see "Question lists").
 - `agent_title` and `agent_state` are null for the user's own threads; see "Agents".
-- `question_items` (phase 2): `{"id", "anchor_id", "index", "text", "state": "open"|"answered", "answered_by": "model"|"user"|null, "answered_in_message_id"}`.
+- `question_items`: every item of every `questions` anchor, in order; see "Question lists".
 
 ## Sending a message (SSE)
 
@@ -122,7 +122,7 @@ lines starting with `:` are keepalives (ignore them).
 | `status` | `{"message": "qwen4:35b-a3b evaluating prompt… 12s"}` | slow-model heartbeat, or a web search or page lookup in a Pro reply (`"Looking up example.com"`), any time |
 | `thinking` | `{"text": "…"}` | reasoning delta (models that stream it) |
 | `text` | `{"text": "…"}` | answer delta; append in order |
-| `tool_call` | `{"id", "name", "input"}` | an app tool ran (none yet). Never sent for Pro replies |
+| `tool_call` | `{"id", "name", "input"}` | an app tool ran (`mark_question_answered`). Never sent for Pro replies |
 | `tool_result` | `{"id", "content", "is_error"}` | its result |
 | `agent_started` | `{"thread", "anchor", "messages": [brief, reply]}` | Pro: an agent started (see "Agents") |
 | `agent_event` | `{"thread_id", "message_id", "event", "data"}` | Pro: a `text`, `thinking` or `status` event that belongs to an agent's reply |
@@ -287,6 +287,30 @@ the newest message on the parent's active path (main, or the parent thread). `40
 the thread has no complete reply yet; `502` with the reason if the summary call fails
 (the thread stays open). In the main thread's model context, the thread's quote, full
 transcript and summary appear right after the fold point.
+
+## Question lists
+
+A finished reply to the user (main thread or side thread, not an agent's) that asks two or more
+questions gets a `questions` anchor, from the start of the first question to the end of the last.
+The server finds them by parsing the Markdown: a sentence that ends in `?`, outside code, quotes,
+headings, tables and agents' title lines. Replies from before this existed have none. The anchor
+and its items are there once the reply's stream has ended, in `GET /api/conversations/{id}`.
+
+```json
+{"id": 8, "anchor_id": 14, "message_id": 11, "index": 0, "text": "Which **room** is it?",
+ "state": "answered", "answered_by": "model", "answered_in_message_id": 12}
+```
+
+- `message_id` is the reply that asked. `text` is Markdown source, on one line.
+- `answered_by`: `model` or `user`; null while open. `answered_in_message_id` is the user's message
+  that the model says answered it; null when the user marked it.
+- **What the model sees:** the open questions, with ids. A main-thread turn gets those asked on the
+  main thread's active path. A thread turn gets those in the messages it can see, its own included.
+  Only then is it offered the `mark_question_answered` tool, which takes one of those ids.
+- An item the model marked is `open` again while the message that answered it is off the active
+  path, because the user edited it. One the user marked stays as it is.
+
+`PATCH /api/questions/{id}` body `{"state": "open"|"answered"}` → the item. The user's override.
 
 ## Drafts
 

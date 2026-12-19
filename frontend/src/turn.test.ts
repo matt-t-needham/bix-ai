@@ -23,7 +23,7 @@ const says = (t: number, id: number, text: string): TurnEvent =>
 const SERVER: ConversationFull = {
   conversation: { id: 1, title: "", mode: "pro", model: "m", created_at: "", updated_at: "" },
   messages: [message(1, "user", null, { content: "earlier" }), message(2, "assistant", null, { parent_id: 1, status: "complete", content: "answer" })],
-  anchors: [], threads: [], drafts: [],
+  anchors: [], threads: [], question_items: [], drafts: [],
 };
 
 const EVENTS: TurnEvent[] = [
