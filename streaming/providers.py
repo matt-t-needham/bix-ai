@@ -13,6 +13,7 @@ replace the network.
 """
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Callable
 
@@ -194,6 +195,10 @@ def to_openai_wire(system: str, messages: list[dict]) -> list[dict]:
     return wire
 
 
+# How Ollama and OpenRouter refuse a request, before any output, because the model can't use tools.
+_NO_TOOLS = re.compile(r"does not support tools|support tool use", re.I)
+
+
 class OpenAIChatProvider:
     """Ollama by default; OpenRouterProvider points it elsewhere."""
     name = "local"
@@ -316,10 +321,18 @@ class OpenAIChatProvider:
         state: dict = {"prompt_tokens": 0, "completion_tokens": 0, "chars": 0}
         attempt, live = wire, True
         while True:
+            refused = False
             async for ev in self._attempt(model, attempt, wire_tools, live, state):
+                if isinstance(ev, ProviderError) and wire_tools and _NO_TOOLS.search(ev.message):
+                    refused = True
+                    break
                 yield ev
                 if isinstance(ev, ProviderError):
                     return
+            if refused:
+                log.warning("%s model=%s takes no tools; answering without them", self.name, model)
+                wire_tools, names = [], []
+                continue
             text, calls, finish = state["text"], state["calls"], state["finish"]
             outcome, resolved = self._classify(text, calls, finish, names)
             if outcome == "retry":

@@ -11,7 +11,7 @@ import sqlite3
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import TypeVar
+from typing import Literal, TypeVar
 
 # Logging first, so every module's logger inherits the handlers. Stamps are
 # UTC whatever the container's TZ (suite log standard).
@@ -165,6 +165,10 @@ class AnchorIn(BaseModel):
 
 class NoteIn(BaseModel):
     body: str
+
+
+class QuestionIn(BaseModel):
+    state: Literal["open", "answered"]
 
 
 class DraftIn(BaseModel):
@@ -411,6 +415,12 @@ async def delete_anchor(anchor_id: int):
     return {"ok": True}
 
 
+@app.patch("/api/questions/{item_id}")
+async def patch_question(item_id: int, request: Request):
+    body = await _body(request, QuestionIn)
+    return await db.run(db.set_question, item_id, body.state)
+
+
 @app.post("/api/threads/{thread_id}/done")
 async def thread_done(thread_id: int):
     await db.run(_open_thread, thread_id)
@@ -443,9 +453,10 @@ class ToolCallIn(BaseModel):
 
 @app.get("/internal/mcp/tools")
 async def internal_tools(request: Request):
-    if _run_for(request) is None:
+    run = _run_for(request)
+    if run is None:
         return _error(403, "Not an open run")
-    return {"tools": protools.tool_list()}
+    return {"tools": protools.tool_list(run)}
 
 
 @app.post("/internal/mcp/tool")

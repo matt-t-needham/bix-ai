@@ -6,8 +6,8 @@ import { api, ApiError, type AgentState, type Anchor } from "./api";
 import { docFor } from "./anchors/dom";
 import { Composer, Messages } from "./Lane";
 import { Markdown } from "./Markdown";
-import { Status, type StatusWord } from "./Status";
-import { agentOf, laneKey, laneMessages, useApp, useStickToBottom, type Panel } from "./state";
+import { Shape, Status, type StatusWord } from "./Status";
+import { agentOf, laneKey, laneMessages, questionCount, shortQuote, useApp, useStickToBottom, type Panel } from "./state";
 
 /** The anchored passage, rendered the way its message is (markdown for replies). */
 function Quoted({ anchor }: { anchor: Anchor }) {
@@ -28,17 +28,22 @@ export function PanelStack({ stack, inert }: { stack: Panel[]; inert: boolean })
   const strips = Math.min(stack.length - 1, MAX_STRIPS);
   const name = (p: Panel) => {
     if (p.kind === "note") return "Note";
+    if (p.kind === "questions") return "Questions";
     const agent = agentOf(full?.threads.find((t) => t.id === p.threadId));
     return agent ? `Agent: ${agent.title}` : "Thread";
   };
 
   // Closing the panel that held the focus would drop it at the top of the page:
-  // put it back on the agent's line the panel belongs to.
+  // put it back on the agent's line or the questions button the panel belongs to.
   const before = useRef(stack);
   useEffect(() => {
     const closed = before.current[stack.length];
     before.current = stack;
-    if (closed?.kind !== "thread" || document.activeElement !== document.body) return;
+    if (!closed || document.activeElement !== document.body) return;
+    if (closed.kind === "questions") {
+      document.querySelector<HTMLElement>(`button[data-anchors="${closed.anchorId}"]`)?.focus({ preventScroll: true });
+    }
+    if (closed.kind !== "thread") return;
     const anchorId = full?.threads.find((t) => t.id === closed.threadId)?.anchor_id;
     document.querySelector<HTMLElement>(`[data-agent-anchor="${anchorId}"]`)?.focus({ preventScroll: true });
   }, [stack]);
@@ -56,7 +61,8 @@ export function PanelStack({ stack, inert }: { stack: Panel[]; inert: boolean })
           inert={inert}
           onClick={i === stack.length - 1 ? undefined : () => actions.popTo(i + 1)}
         >
-          {p.kind === "thread" ? <ThreadPanel threadId={p.threadId} /> : <NotePanel anchorId={p.anchorId} />}
+          {p.kind === "thread" ? <ThreadPanel threadId={p.threadId} />
+            : p.kind === "questions" ? <QuestionsPanel anchorId={p.anchorId} /> : <NotePanel anchorId={p.anchorId} />}
         </section>
       ))}
     </>
@@ -145,6 +151,37 @@ function UserThreadPanel({ threadId }: { threadId: number }) {
           </button>
         </div>
       )}
+    </>
+  );
+}
+
+/** What one reply asked. The model marks the answers it sees; the user has the last word. */
+function QuestionsPanel({ anchorId }: { anchorId: number }) {
+  const { full, actions } = useApp();
+  const items = full?.question_items.filter((q) => q.anchor_id === anchorId) ?? [];
+  return (
+    <>
+      <PanelHead title="Questions" />
+      <div className="panel-scroll">
+        <p className="hint" role="status">{questionCount(items).words}</p>
+        <ul className="questions">
+          {items.map((q) => {
+            const open = q.state === "open";
+            return (
+              <li key={q.id}>
+                <Shape status={open ? "open" : "done"} />
+                <div>
+                  <p id={`q${q.id}`}>{shortQuote(q.text, 600)}</p>
+                  <span className="side-sub">{open ? "open" : `answered, marked by ${q.answered_by === "user" ? "you" : "ai.Bix"}`}</span>
+                </div>
+                <button className="linkish" aria-describedby={`q${q.id}`} onClick={() => void actions.setQuestion(q.id, open ? "answered" : "open")}>
+                  {open ? "Mark answered" : "Reopen"}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </>
   );
 }

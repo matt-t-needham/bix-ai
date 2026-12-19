@@ -31,7 +31,8 @@ anchored to the exact text they came from. Models: local Ollama (the default), C
   API, Ollama/OpenRouter with forge guardrails), `pro.py` (runs `claude -p`),
   `cli_stream.py` (sorts the CLI's output between the reply and its agents), `loop.py` (the
   tool loop). `models.py` picks the provider and checks a (mode, model) choice.
-- `apptools.py`: app tools for every mode (none yet). `protools.py`: the Pro-only ones
+- `questions.py`: finds the questions in a reply (a parser, no model). `db.add_questions` stores them.
+- `apptools.py`: app tools for every mode (`mark_question_answered`). `protools.py`: the Pro-only ones
   (`capabilities`, `list_threads`, `read_thread`). Pro reaches both through `bix_mcp.py`, an
   MCP forwarder to `/internal/mcp/*` with a per-run token.
 - `plugin/`: the Claude Code plugin Pro replies load: the `agents` skill, and
@@ -95,6 +96,10 @@ docker run --rm -u 1000:1000 -e HOME=/tmp -v "$PWD/frontend:/w" -w /w node:22-al
 - **Messages are immutable once complete.** An edit adds a version (same `version_group`
   and parent); the active path follows the newest child. Anchors are UTF-16 offsets into
   `content` and never move.
+- **A question the model marked is open again when its answer is edited away**: `db.question_items`
+  works that out on read, so never read `question_items.state` directly.
+- **A tool is offered only when there is something to use it on** (`apptools.tools_for`): some local
+  models refuse any request with tools. `providers.py` then asks again without them.
 - **Notes never reach the model**; context.py never reads anchor bodies.
 - **Pro is stateless per turn:** the whole assembled context goes in on stdin (argv is
   capped at 128 KB), `--no-session-persistence`, no settings files, an empty working

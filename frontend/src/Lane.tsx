@@ -6,7 +6,7 @@ import type { Message } from "./api";
 import { docFor } from "./anchors/dom";
 import { Markdown } from "./Markdown";
 import { Shape } from "./Status";
-import { agentOf, laneKey, laneMessages, marksFor, short, useApp, type Lane } from "./state";
+import { agentOf, laneKey, laneMessages, marksFor, questionCount, short, useApp, type Lane } from "./state";
 
 export function Messages({ lane }: { lane: Lane }) {
   const { full } = useApp();
@@ -53,6 +53,24 @@ function Brief({ text }: { text: string }) {
         <button className="linkish" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show all"}</button>
       ) : null}
     </section>
+  );
+}
+
+/** Opens the list of what a reply asked. It also stands for the list's anchor, which spans
+ * everything from the first question to the last: too much text to underline. */
+function QuestionsButton({ messageId }: { messageId: number }) {
+  const { full, actions, flash } = useApp();
+  const anchor = full?.anchors.find((a) => a.kind === "questions" && a.message_id === messageId);
+  if (!full || !anchor) return null;
+  const { open, words } = questionCount(full.question_items.filter((q) => q.anchor_id === anchor.id));
+  return (
+    <button
+      className={`linkish status${flash === anchor.id ? " flash" : ""}`}
+      data-anchors={anchor.id}
+      onClick={(e) => actions.openAnchor(anchor.id, { focus: e.detail === 0 })}
+    >
+      <Shape status={open ? "open" : "done"} /> Questions: {words}
+    </button>
   );
 }
 
@@ -116,6 +134,7 @@ function MessageView({ message: m }: { message: Message }) {
             {m.usage ? ` · ${m.usage.estimated ? "~" : ""}${m.usage.output_tokens} tok` : ""}
           </span>
         ) : null}
+        <QuestionsButton messageId={m.id} />
         {m.version_count > 1 ? (
           <span className="versions">
             <button aria-label="Previous version" disabled={m.version <= 1 || laneBusy || readOnly} onClick={() => void actions.switchVersion(m, -1)}>‹</button>

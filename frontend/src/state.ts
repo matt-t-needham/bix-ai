@@ -2,13 +2,13 @@
 // conversation (lanes, thread chains, marks).
 
 import { createContext, useContext, useEffect, useLayoutEffect, useRef } from "react";
-import type { AgentState, Anchor, Choice, ConversationFull, Message, Thread } from "./api";
+import type { AgentState, Anchor, Choice, ConversationFull, Message, QuestionItem, Thread } from "./api";
 import type { MarkInfo } from "./Markdown";
 
 /** A lane is the main thread (null) or one thread's id. */
 export type Lane = number | null;
 
-export type Panel = { kind: "thread"; threadId: number } | { kind: "note"; anchorId: number };
+export type Panel = { kind: "thread"; threadId: number } | { kind: "note"; anchorId: number } | { kind: "questions"; anchorId: number };
 
 export interface Live {
   thinking: Record<number, string>;
@@ -29,6 +29,7 @@ export interface Actions {
   markDone(threadId: number): Promise<void>;
   saveDraft(lane: Lane, body: string): void;
   noteSaved(anchor: Anchor): void;
+  setQuestion(id: number, state: QuestionItem["state"]): Promise<void>;
   deleteAnchor(anchorId: number): Promise<void>;
   fail(message: string): void;
 }
@@ -75,6 +76,12 @@ export function threadOfAnchor(full: ConversationFull, anchorId: number): Thread
 /** Set when the thread is an agent's, null when it's one of the user's own. */
 export function agentOf(t: Thread | null | undefined): { title: string; state: AgentState } | null {
   return t && t.agent_title !== null && t.agent_state !== null ? { title: t.agent_title, state: t.agent_state } : null;
+}
+
+/** "2 of 3 open", or "all 3 answered". */
+export function questionCount(items: QuestionItem[]): { open: number; words: string } {
+  const open = items.filter((q) => q.state === "open").length;
+  return { open, words: open ? `${open} of ${items.length} open` : `all ${items.length} answered` };
 }
 
 export function laneOfMessage(full: ConversationFull, messageId: number): Lane | undefined {

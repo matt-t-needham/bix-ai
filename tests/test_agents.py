@@ -395,7 +395,7 @@ def test_other_modes_are_not_offered_the_pro_tools(api, monkeypatch, two_convers
     assert not upstream.requests[0].get("tools")
     run = apptools.RunContext(conv, None, 1)
     assert asyncio.run(apptools.execute(run, "read_thread", {"thread": thread}))[1] is True
-    assert {t["name"] for t in protools.tool_list()} == {"capabilities", "list_threads", "read_thread"}
+    assert {t["name"] for t in protools.tool_list(run)} == {"capabilities", "list_threads", "read_thread"}
 
 
 # ── The guard on page lookups ─────────────────────────────────────────────────

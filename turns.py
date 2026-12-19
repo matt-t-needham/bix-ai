@@ -54,7 +54,7 @@ async def run_model(out: Outcome, *, mode: str, model: str, ctx: context.Context
 
     events: AsyncIterator[Event] = run_tool_loop(
         models.provider_for(mode, run), ctx.messages, model=model, system=ctx.system,
-        tools=apptools.TOOLS, max_tokens=max_tokens, execute=execute,
+        tools=apptools.tools_for(run) if run else [], max_tokens=max_tokens, execute=execute,
         max_turns=config.LOOP_MAX_TURNS, max_seconds=config.LOOP_MAX_SECONDS)
     if mode == "local":
         events = with_progress(events, config.PROGRESS_HEARTBEAT_SECONDS, Status, label=model)
@@ -80,7 +80,7 @@ async def stream_reply(*, conv_id: int, thread_id: int | None, user_id: int, rep
         build: Callable[..., context.Context] = (
             context.main_context if thread_id is None else context.thread_context)
         ctx = await db.run(build, conv_id if thread_id is None else thread_id)
-        run = apptools.RunContext(conv_id, thread_id, reply_id)
+        run = apptools.RunContext(conv_id, thread_id, reply_id, questions=ctx.questions)
         async for ev in run_model(out, mode=mode, model=model, ctx=ctx, run=run,
                                   max_tokens=config.MAX_TOKENS):
             if isinstance(ev, AnyAgentEvent):

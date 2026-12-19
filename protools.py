@@ -33,7 +33,7 @@ class BadCall(Exception):
 
 def _capabilities(_conn: sqlite3.Connection, run: RunContext) -> str:
     name = config.CLAUDE_MODELS.get(run.model, (run.model,))[0]
-    tools = [*config.PRO_TOOLS.items(), *((t.name, t.description) for t in _specs())]
+    tools = [*config.PRO_TOOLS.items(), *((t.name, t.description) for t in _specs(run))]
     return "\n".join([
         f"Model: {name} ({run.model}).",
         "Tools:",
@@ -129,13 +129,13 @@ _PRO_ONLY: list[tuple[ToolSpec, Callable[..., str]]] = [
 _TOOLS = {spec.name: (spec, fn) for spec, fn in _PRO_ONLY}
 
 
-def _specs() -> list[ToolSpec]:
-    return [*apptools.TOOLS, *(spec for spec, _ in _PRO_ONLY)]
+def _specs(run: RunContext) -> list[ToolSpec]:
+    return [*apptools.tools_for(run), *(spec for spec, _ in _PRO_ONLY)]
 
 
-def tool_list() -> list[dict]:
+def tool_list(run: RunContext) -> list[dict]:
     return [{"name": t.name, "description": t.description, "inputSchema": t.input_schema}
-            for t in _specs()]
+            for t in _specs(run)]
 
 
 async def execute(run: RunContext, name: str, args: dict) -> tuple[str, bool]:

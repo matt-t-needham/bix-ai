@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TypeVar
 
 import config
+import questions
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -535,6 +536,75 @@ def mark_done(conn: sqlite3.Connection, thread_id: int, summary: str) -> dict:
     return thread_dict(get_thread_row(conn, thread_id))
 
 
+# ── Question lists ────────────────────────────────────────────────────────────
+
+def _utf16_len(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def add_questions(conn: sqlite3.Connection, message_id: int) -> None:
+    """A finished reply that asks two or more questions gets a `questions` anchor, from the
+    first to the last of them, with an item for each."""
+    msg = get_message_row(conn, message_id)
+    text = msg["content"]
+    # An agent's title line is the server's own text, even when it reads as a question.
+    titles = [(r["start_offset"], r["end_offset"]) for r in conn.execute(
+        "SELECT a.start_offset, a.end_offset FROM anchors a JOIN threads t ON t.anchor_id = a.id "
+        "WHERE a.message_id = ? AND t.agent_title IS NOT NULL", (message_id,))]
+    found = [q for q in questions.find(text)
+             if not any(start <= _utf16_len(text[:q.start]) < end for start, end in titles)]
+    if len(found) < 2:
+        return
+    first, last = found[0].start, found[-1].end
+    made = _insert_anchor(conn, msg, kind="questions", start=_utf16_len(text[:first]),
+                          end=_utf16_len(text[:last]), quote=text[first:last])
+    conn.executemany("INSERT INTO question_items (anchor_id, idx, text) VALUES (?, ?, ?)",
+                     [(made["anchor"]["id"], i, q.text) for i, q in enumerate(found)])
+
+
+def question_items(conn: sqlite3.Connection, conv_id: int) -> list[dict]:
+    """Every item in the conversation. One the model marked is open again while the message
+    that answered it is off the active path: the user has replaced that answer."""
+    active = _active_ids(conn, conv_id)
+    items = []
+    for q in conn.execute(
+            "SELECT q.*, a.message_id FROM question_items q JOIN anchors a ON a.id = q.anchor_id "
+            "WHERE a.conversation_id = ? ORDER BY q.anchor_id, q.idx", (conv_id,)):
+        answered = q["state"] == "answered" and (
+            q["answered_by"] == "user" or q["answered_in_message_id"] in active)
+        items.append({"id": q["id"], "anchor_id": q["anchor_id"], "message_id": q["message_id"],
+                      "index": q["idx"], "text": q["text"],
+                      "state": "answered" if answered else "open",
+                      "answered_by": q["answered_by"] if answered else None,
+                      "answered_in_message_id": q["answered_in_message_id"] if answered else None})
+    return items
+
+
+def _question(conn: sqlite3.Connection, item_id: int) -> dict:
+    row = conn.execute("SELECT a.conversation_id FROM question_items q JOIN anchors a "
+                       "ON a.id = q.anchor_id WHERE q.id = ?", (item_id,)).fetchone()
+    if row is None:
+        raise NotFound(f"Unknown question: {item_id}")
+    return next(q for q in question_items(conn, row["conversation_id"]) if q["id"] == item_id)
+
+
+def set_question(conn: sqlite3.Connection, item_id: int, state: str) -> dict:
+    """The user's own word on a question, whatever the model said."""
+    _question(conn, item_id)   # NotFound before anything is written
+    conn.execute("UPDATE question_items SET state = ?, answered_by = ?, answered_in_message_id = NULL "
+                 "WHERE id = ?", (state, "user" if state == "answered" else None, item_id))
+    return _question(conn, item_id)
+
+
+def model_answered(conn: sqlite3.Connection, item_id: int, reply_id: int) -> None:
+    """The model, writing `reply_id`, says the message it replies to answers this question.
+    An item that is already answered stays as it is."""
+    if _question(conn, item_id)["state"] == "open":
+        conn.execute("UPDATE question_items SET state = 'answered', answered_by = 'model', "
+                     "answered_in_message_id = ? WHERE id = ?",
+                     (get_message_row(conn, reply_id)["parent_id"], item_id))
+
+
 # ── Drafts ────────────────────────────────────────────────────────────────────
 
 def set_draft(conn: sqlite3.Connection, conv_id: int, thread_id: int | None, body: str) -> None:
@@ -566,18 +636,13 @@ def conversation_full(conn: sqlite3.Connection, conv_id: int) -> dict:
     active = {m["id"] for m in messages}
     anchors = conn.execute("SELECT * FROM anchors WHERE conversation_id = ? ORDER BY id",
                            (conv_id,)).fetchall()
-    questions = conn.execute(
-        "SELECT q.* FROM question_items q JOIN anchors a ON a.id = q.anchor_id "
-        "WHERE a.conversation_id = ? ORDER BY q.anchor_id, q.idx", (conv_id,)).fetchall()
     drafts = conn.execute("SELECT * FROM drafts WHERE conversation_id = ?", (conv_id,)).fetchall()
     return {
         "conversation": conv,
         "messages": messages,
         "anchors": [anchor_dict(a, active) for a in anchors],
         "threads": [thread_dict(t) for t in threads],
-        "question_items": [{"id": q["id"], "anchor_id": q["anchor_id"], "index": q["idx"],
-                            "text": q["text"], "state": q["state"], "answered_by": q["answered_by"],
-                            "answered_in_message_id": q["answered_in_message_id"]} for q in questions],
+        "question_items": question_items(conn, conv_id),
         "drafts": [{"thread_id": d["lane"] or None, "body": d["body"], "updated_at": d["updated_at"]}
                    for d in drafts],
     }

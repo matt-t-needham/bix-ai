@@ -2,7 +2,8 @@
 an agent. Collects the events, gives their SSE form, and stores the result.
 
 Every call ends in finish(): the reply row (if any), a `spend` row and one
-`turn` log line (format in docs/api.md's appendix). It is synchronous on
+`turn` log line (format in docs/api.md's appendix). A finished reply to the
+user then gets its question list, if it asks enough. It is synchronous on
 purpose: it also runs while a disconnected client's stream is being
 cancelled, where an await would be cancelled too.
 """
@@ -91,3 +92,5 @@ def finish(out: Outcome, *, kind: str, conv_id: int, thread_id: int | None,
         turn_log.info("%s", line)
         if out.stop == "max_tokens":
             log.warning("reply cut off at max_tokens conv=%s msg=%s", conv_id, message_id)
+        if message_id is not None and kind != "agent":   # an agent doesn't ask the user
+            db.run_sync(db.add_questions, message_id)

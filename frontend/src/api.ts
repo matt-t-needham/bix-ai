@@ -70,6 +70,19 @@ export interface Thread {
   done_at: string | null;
 }
 
+export interface QuestionItem {
+  id: number;
+  anchor_id: number;
+  /** The reply that asked it. */
+  message_id: number;
+  index: number;
+  /** Markdown source, on one line. */
+  text: string;
+  state: "open" | "answered";
+  answered_by: "model" | "user" | null;
+  answered_in_message_id: number | null;
+}
+
 export interface Draft {
   thread_id: number | null;
   body: string;
@@ -81,6 +94,7 @@ export interface ConversationFull {
   messages: Message[];
   anchors: Anchor[];
   threads: Thread[];
+  question_items: QuestionItem[];
   drafts: Draft[];
 }
 
@@ -163,6 +177,7 @@ export const api = {
     call<{ anchor: Anchor; thread?: Thread }>("POST", `/api/conversations/${convId}/anchors`, b),
   patchNote: (id: number, body: string) => call<Anchor>("PATCH", `/api/anchors/${id}`, { body }),
   deleteAnchor: (id: number) => call<{ ok: true }>("DELETE", `/api/anchors/${id}`),
+  setQuestion: (id: number, state: QuestionItem["state"]) => call<QuestionItem>("PATCH", `/api/questions/${id}`, { state }),
   threadDone: (id: number) => call<Thread>("POST", `/api/threads/${id}/done`),
   versions: (id: number) => call<{ version_group: number; versions: Message[] }>("GET", `/api/messages/${id}/versions`),
   activate: (id: number) => call<Message>("POST", `/api/messages/${id}/activate`),
@@ -218,7 +233,7 @@ function toEvent(event: string, raw: string): TurnEvent | null {
     case "done":
       return { event, data: decode<Extract<TurnEvent, { event: "done" }>["data"]>(raw) };
     default:
-      return null; // tool_call / tool_result: no app tools yet
+      return null; // tool_call / tool_result: the reload after the reply shows what they changed
   }
 }
 
