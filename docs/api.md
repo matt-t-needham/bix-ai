@@ -326,7 +326,9 @@ is `400` and changes nothing.
 
 - `GET /healthz` → `{"ok": true}`; `GET /version` → `{"git_sha", "built_at"}`.
 - `GET /internal/mcp/tools`, `POST /internal/mcp/tool`: Pro runs' MCP forwarder only
-  (per-run token, from inside the container). Not for the frontend.
+  (per-run token, from inside the container). Not for the frontend. Tools switched off on
+  mcp.bix.computer are left out of the list and refused on call (`is_error`), checked on every
+  call (`capgate.py`).
 - Everything else serves `frontend/dist` (SPA: unknown paths get `index.html`).
 
 ## Appendix: log lines
