@@ -10,6 +10,7 @@ import logging
 from collections.abc import AsyncIterator, Callable
 
 import apptools
+import capgate
 import config
 import context
 import db
@@ -50,11 +51,13 @@ async def run_model(out: Outcome, *, mode: str, model: str, ctx: context.Context
     async def execute(name: str, args: dict) -> tuple[str, bool]:
         if run is None:
             return f"Tools aren't available here: {name}", True
+        if (refused := capgate.refusal(name)) is not None:
+            return refused, True
         return await apptools.execute(run, name, args)
 
     events: AsyncIterator[Event] = run_tool_loop(
         models.provider_for(mode, run), ctx.messages, model=model, system=ctx.system,
-        tools=apptools.TOOLS, max_tokens=max_tokens, execute=execute,
+        tools=[t for t in apptools.TOOLS if capgate.offered(t.name)], max_tokens=max_tokens, execute=execute,
         max_turns=config.LOOP_MAX_TURNS, max_seconds=config.LOOP_MAX_SECONDS)
     if mode == "local":
         events = with_progress(events, config.PROGRESS_HEARTBEAT_SECONDS, Status, label=model)

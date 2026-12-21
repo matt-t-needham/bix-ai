@@ -113,24 +113,29 @@ def _read_thread(conn: sqlite3.Connection, run: RunContext, thread: object) -> s
 
 
 _NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
-_PRO_ONLY: list[tuple[ToolSpec, Callable[..., str]]] = [
-    (ToolSpec("capabilities", "What you and your agents can and can't do in this reply: tools, how many "
+_PRO_ONLY: list[tuple[apptools.Tool, Callable[..., str]]] = [
+    (apptools.Tool(ToolSpec("capabilities", "What you and your agents can and can't do in this reply: tools, how many "
               "agents may run at once, the model, the time limit, and what isn't available.",
-              _NO_ARGS), _capabilities),
-    (ToolSpec("list_threads", "The side threads in this conversation, agents' included: title or quoted "
+              _NO_ARGS), "read"), _capabilities),
+    (apptools.Tool(ToolSpec("list_threads", "The side threads in this conversation, agents' included: title or quoted "
               "passage, who started each, its state, a one-line summary, and the number to give to "
-              "read_thread.", _NO_ARGS), _list_threads),
-    (ToolSpec("read_thread", "Everything in one side thread. For an agent's thread that includes the "
+              "read_thread.", _NO_ARGS), "read"), _list_threads),
+    (apptools.Tool(ToolSpec("read_thread", "Everything in one side thread. For an agent's thread that includes the "
               "full instructions it was given.",
               {"type": "object", "required": ["thread"], "additionalProperties": False,
                "properties": {"thread": {"type": "integer", "description": "from list_threads"}}}),
-     _read_thread),
+     "read"), _read_thread),
 ]
-_TOOLS = {spec.name: (spec, fn) for spec, fn in _PRO_ONLY}
+_TOOLS = {tool.spec.name: (tool.spec, fn) for tool, fn in _PRO_ONLY}
+
+
+def defined() -> list[apptools.Tool]:
+    """Every tool a Pro run can reach: the app tools, then the Pro-only ones."""
+    return [*apptools.DEFINED, *(tool for tool, _ in _PRO_ONLY)]
 
 
 def _specs() -> list[ToolSpec]:
-    return [*apptools.TOOLS, *(spec for spec, _ in _PRO_ONLY)]
+    return [t.spec for t in defined()]
 
 
 def tool_list() -> list[dict]:

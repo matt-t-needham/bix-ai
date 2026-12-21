@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field, ValidationError  # noqa: E402
 
 import access  # noqa: E402
 import apptools  # noqa: E402
+import capgate  # noqa: E402
 import config  # noqa: E402
 import db  # noqa: E402
 import models  # noqa: E402
@@ -48,6 +49,7 @@ FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await db.run(db.migrate)
+    capgate.load()
     stale = await db.run(db.fail_interrupted)
     if stale:
         log.warning("marked %d replies left streaming by a restart as interrupted", stale)
@@ -445,7 +447,7 @@ class ToolCallIn(BaseModel):
 async def internal_tools(request: Request):
     if _run_for(request) is None:
         return _error(403, "Not an open run")
-    return {"tools": protools.tool_list()}
+    return {"tools": [t for t in protools.tool_list() if capgate.offered(t["name"])]}
 
 
 @app.post("/internal/mcp/tool")
@@ -454,6 +456,8 @@ async def internal_tool(request: Request):
     if run is None:
         return _error(403, "Not an open run")
     call = await _body(request, ToolCallIn)
+    if (refused := capgate.refusal(call.name)) is not None:
+        return {"text": refused, "is_error": True}
     text, is_error = await protools.execute(run, call.name, call.arguments)
     return {"text": text, "is_error": is_error}
 

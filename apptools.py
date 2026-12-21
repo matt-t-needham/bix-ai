@@ -13,12 +13,26 @@ There are none for every mode yet; phase 2 adds mark_question_answered here.
 import logging
 import secrets
 from dataclasses import dataclass
+from typing import Literal
 
 from streaming.events import ToolSpec
 
 log = logging.getLogger("router")
 
-TOOLS: list[ToolSpec] = []
+# A tool's kind in bix-infra/capabilities.toml: what the switches on mcp.bix.computer decide by.
+Kind = Literal["read", "act", "sudo"]
+
+
+@dataclass(frozen=True)
+class Tool:
+    """A tool ai.Bix exposes. The kind is required, so no tool can skip the
+    capabilities check (capgate.py)."""
+    spec: ToolSpec
+    kind: Kind
+
+
+DEFINED: list[Tool] = []
+TOOLS: list[ToolSpec] = [t.spec for t in DEFINED]
 
 
 @dataclass(frozen=True)

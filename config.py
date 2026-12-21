@@ -70,6 +70,13 @@ MCP_INTERNAL_URL = os.environ.get("MCP_INTERNAL_URL", "http://127.0.0.1:8000")
 DEFAULT_MAX_AGENTS = 4
 MAX_AGENTS_LIMIT   = 10
 
+# The per-agent tool switches from mcp.bix.computer (capgate.py): the shared gate module and
+# the files it reads, mounted read-only from bix-infra. Any of them unset: every tool is refused.
+CAPABILITIES_MODULE_DIR = os.environ.get("CAPABILITIES_MODULE_DIR", "")
+CAPABILITIES_PATH       = os.environ.get("CAPABILITIES_PATH", "")
+SERVICES_PATH           = os.environ.get("SERVICES_PATH", "")
+TOGGLES_PATH            = os.environ.get("TOGGLES_PATH", "")
+
 # Cloudflare Access for ai.bix.computer (access.py).
 ACCESS_TEAM_DOMAIN = os.environ.get("ACCESS_TEAM_DOMAIN", "bixcomputer.cloudflareaccess.com")
 ACCESS_AUD         = os.environ.get("ACCESS_AUD", "")
