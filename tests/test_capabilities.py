@@ -1,6 +1,7 @@
 """The switches on mcp.bix.computer (capgate.py) through the real routes and the
 real gate module: allowed = ceiling - toggles, checked on every call, fail closed."""
 import logging
+import re
 from contextlib import contextmanager
 
 import pytest
@@ -51,12 +52,15 @@ def test_a_switched_off_tool_is_hidden_and_refused_until_switched_back_on(api, c
     assert listed(c, headers) == ALL
     write_toggles(capabilities, ["ai-router.capabilities"])
     assert listed(c, headers) == ["list_threads", "read_thread"]
+    caplog.clear()   # the listings' lines (no shared tool service here)
     with caplog.at_level(logging.WARNING, logger="router"):
         r = call(c, headers, "capabilities")
     assert r == {"is_error": True, "text": "Not run: capabilities is switched off on mcp.bix.computer "
                                            "(ai-router.capabilities is switched off for ai-bix)."}
-    assert [m.getMessage() for m in caplog.records if m.name == "router"] == \
-        ["tool call REFUSED by mcp.bix switches tool=ai-router.capabilities"]
+    logged = [m.getMessage() for m in caplog.records if m.name == "router"]
+    assert logged[0] == "tool call REFUSED by mcp.bix switches tool=ai-router.capabilities"
+    assert len(logged) == 2 and re.fullmatch(
+        r"tool call agent=ai-bix tool=ai-router\.capabilities result=refused ms=\d+", logged[1])
     write_toggles(capabilities, [], all_off=True)
     assert listed(c, headers) == []
     write_toggles(capabilities, [])

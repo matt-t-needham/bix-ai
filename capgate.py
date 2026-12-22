@@ -8,20 +8,29 @@ and answers "may this tool run now?" on every call.
 
 Fails closed: if the settings are unset or the module can't load, every tool is
 refused (ai.Bix has no keep-on tools) and chat goes on without them.
+
+Gates ai.Bix's own tools only. The shared bix tools (sharedtools.py) are gated, and
+their usage logged, by the host service that runs them; their ids never reach this module.
+
+Every gated call (call()) also writes bix-infra's usage line to the router log.
 """
 import importlib.util
 import logging
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Protocol
 
 import config
 import protools
+from apptools import CallResult
 
 log = logging.getLogger("router")
 
 AGENT = "ai-bix"
-SERVICE = "ai-router"   # the services.toml key every ai.Bix tool id starts with
+# Must match bix-infra mcp/tools.py usage_line(): the nightly pipeline and mcp.bix's usage
+# counts parse it, the same from every agent.
+USAGE_LINE = "tool call agent={agent} tool={tool} result={result} ms={ms}"
 
 
 class Gate(Protocol):
@@ -41,13 +50,14 @@ class _Closed:
 _gate: Gate = _Closed("ai.Bix hasn't loaded its tool switches yet")
 
 
-def tool_id(name: str) -> str:
-    return f"{SERVICE}.{name}"
+def _ids() -> dict[str, str]:
+    """Tool name -> manifest id, for every one of ai.Bix's own tools (apptools + protools)."""
+    return {t.spec.name: t.id for t in protools.defined()}
 
 
 def implemented() -> dict[str, str]:
-    """Manifest id -> kind for every tool ai.Bix exposes (apptools + protools)."""
-    return {tool_id(t.spec.name): t.kind for t in protools.defined()}
+    """Manifest id -> kind for every one of ai.Bix's own tools."""
+    return {t.id: t.kind for t in protools.defined()}
 
 
 def load() -> None:
@@ -92,9 +102,9 @@ def _build() -> Gate:
 def refusal(name: str) -> str | None:
     """None if tool `name` may run now; otherwise the error the model is shown.
     Names that aren't ai.Bix tools pass through, to be reported as unknown."""
-    if name not in {t.spec.name for t in protools.defined()}:
+    tid = _ids().get(name)
+    if tid is None:
         return None
-    tid = tool_id(name)
     try:
         allowed, reason = _gate.check(tid)
     except Exception:
@@ -110,9 +120,34 @@ def refusal(name: str) -> str | None:
 
 def offered(name: str) -> bool:
     """Whether to list tool `name` now. A courtesy only: calls are checked again."""
+    tid = _ids().get(name)
+    if tid is None:
+        return False
     try:
-        return _gate.check(tool_id(name))[0]
+        return _gate.check(tid)[0]
     except Exception:
         # Deliberately broad, as in refusal(): fail closed, and say so.
-        log.exception("capabilities gate FAILED on a listing tool=%s; left out", tool_id(name))
+        log.exception("capabilities gate FAILED on a listing tool=%s; left out", tid)
         return False
+
+
+async def call(name: str, args: dict,
+               execute: Callable[[str, dict], Awaitable[CallResult]]) -> CallResult:
+    """Run tool `name` through the gate: refused unless it may run now, and every call to one
+    of ai.Bix's own tools logged as bix-infra's usage line. Other names go straight to
+    `execute`, which reports them as unknown (they have no manifest id to log)."""
+    tid = _ids().get(name)
+    if tid is None:
+        return await execute(name, args)
+    start = time.monotonic()
+    result: CallResult | None = None
+    try:
+        refused = refusal(name)
+        result = CallResult(refused, "refused") if refused is not None else await execute(name, args)
+        return result
+    finally:
+        # A raise (or a cancel) from `execute` still gets its line, as an error, and propagates.
+        token = result.result if result is not None else "error"
+        line = USAGE_LINE.format(agent=AGENT, tool=tid, result=token,
+                                 ms=round((time.monotonic() - start) * 1000))
+        log.log(logging.INFO if token == "ok" else logging.WARNING, line)

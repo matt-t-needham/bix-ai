@@ -50,3 +50,14 @@ def capabilities(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SERVICES_PATH", str(d / "services.toml"))
     monkeypatch.setattr(config, "TOGGLES_PATH", str(toggles))
     return toggles
+
+
+@pytest.fixture(autouse=True)
+def no_tool_service(monkeypatch):
+    """No shared tool service unless a test starts one (tests/test_sharedtools.py), and
+    sharedtools' state (up or down, the listing cache) fresh for every test."""
+    import sharedtools
+    monkeypatch.setattr(config, "BIX_TOOLD_SOCKET", "")
+    monkeypatch.setattr(sharedtools, "_down", None)
+    monkeypatch.setattr(sharedtools, "_cache", None)
+    monkeypatch.setattr(sharedtools, "_skips", set())

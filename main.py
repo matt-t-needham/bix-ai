@@ -39,6 +39,7 @@ import config  # noqa: E402
 import db  # noqa: E402
 import models  # noqa: E402
 import protools  # noqa: E402
+import sharedtools  # noqa: E402
 import system  # noqa: E402
 import turns  # noqa: E402
 from sse import with_keepalive  # noqa: E402
@@ -445,9 +446,13 @@ class ToolCallIn(BaseModel):
 
 @app.get("/internal/mcp/tools")
 async def internal_tools(request: Request):
-    if _run_for(request) is None:
+    run = _run_for(request)
+    if run is None:
         return _error(403, "Not an open run")
-    return {"tools": [t for t in protools.tool_list() if capgate.offered(t["name"])]}
+    shared = await sharedtools.offer()
+    apptools.set_shared_offered(run, shared)   # only these shared tools may be called in this run
+    return {"tools": [*(t for t in protools.tool_list() if capgate.offered(t["name"])),
+                      *(protools.mcp_entry(t) for t in shared)]}
 
 
 @app.post("/internal/mcp/tool")
@@ -456,10 +461,10 @@ async def internal_tool(request: Request):
     if run is None:
         return _error(403, "Not an open run")
     call = await _body(request, ToolCallIn)
-    if (refused := capgate.refusal(call.name)) is not None:
-        return {"text": refused, "is_error": True}
-    text, is_error = await protools.execute(run, call.name, call.arguments)
-    return {"text": text, "is_error": is_error}
+    offered = {t.name for t in apptools.shared_offered(run)}
+    done = await sharedtools.execute(call.name, call.arguments, offered,
+                                     lambda n, a: protools.execute(run, n, a))
+    return {"text": done.text, "is_error": done.is_error}
 
 
 # ── Frontend ──────────────────────────────────────────────────────────────────
