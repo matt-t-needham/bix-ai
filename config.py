@@ -76,6 +76,9 @@ CAPABILITIES_MODULE_DIR = os.environ.get("CAPABILITIES_MODULE_DIR", "")
 CAPABILITIES_PATH       = os.environ.get("CAPABILITIES_PATH", "")
 SERVICES_PATH           = os.environ.get("SERVICES_PATH", "")
 TOGGLES_PATH            = os.environ.get("TOGGLES_PATH", "")
+# Matt's shared bix tools run on the host (bix-infra mcp/toold.py), reached over this Unix
+# socket (sharedtools.py). Unset or unreachable: no shared tools are offered, chat goes on.
+BIX_TOOLD_SOCKET        = os.environ.get("BIX_TOOLD_SOCKET", "")
 
 # Cloudflare Access for ai.bix.computer (access.py).
 ACCESS_TEAM_DOMAIN = os.environ.get("ACCESS_TEAM_DOMAIN", "bixcomputer.cloudflareaccess.com")

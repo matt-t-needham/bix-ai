@@ -16,6 +16,7 @@ import context
 import db
 import models
 import openrouter
+import sharedtools
 from agent_threads import AgentThreads
 from outcome import Outcome, finish, payload
 from sse import sse, with_progress
@@ -48,16 +49,21 @@ async def run_model(out: Outcome, *, mode: str, model: str, ctx: context.Context
             yield ProviderError(refusal)
             return
 
+    # A thread summary (no run) gets no tools. Pro ignores `tools`: it reaches them over MCP,
+    # so the shared ones aren't listed for it here.
+    shared = await sharedtools.offer() if run is not None and mode != "pro" else []
+    offered = {t.name for t in shared}
+
     async def execute(name: str, args: dict) -> tuple[str, bool]:
         if run is None:
             return f"Tools aren't available here: {name}", True
-        if (refused := capgate.refusal(name)) is not None:
-            return refused, True
-        return await apptools.execute(run, name, args)
+        done = await sharedtools.execute(name, args, offered, lambda n, a: apptools.execute(run, n, a))
+        return done.text, done.is_error
 
+    tools = [*(t for t in apptools.specs() if capgate.offered(t.name)), *shared] if run is not None else []
     events: AsyncIterator[Event] = run_tool_loop(
         models.provider_for(mode, run), ctx.messages, model=model, system=ctx.system,
-        tools=[t for t in apptools.TOOLS if capgate.offered(t.name)], max_tokens=max_tokens, execute=execute,
+        tools=tools, max_tokens=max_tokens, execute=execute,
         max_turns=config.LOOP_MAX_TURNS, max_seconds=config.LOOP_MAX_SECONDS)
     if mode == "local":
         events = with_progress(events, config.PROGRESS_HEARTBEAT_SECONDS, Status, label=model)

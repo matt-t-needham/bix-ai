@@ -122,7 +122,7 @@ lines starting with `:` are keepalives (ignore them).
 | `status` | `{"message": "qwen4:35b-a3b evaluating prompt… 12s"}` | slow-model heartbeat, or a web search or page lookup in a Pro reply (`"Looking up example.com"`), any time |
 | `thinking` | `{"text": "…"}` | reasoning delta (models that stream it) |
 | `text` | `{"text": "…"}` | answer delta; append in order |
-| `tool_call` | `{"id", "name", "input"}` | an app tool ran (none yet). Never sent for Pro replies |
+| `tool_call` | `{"id", "name", "input"}` | an app tool ran (today only Matt's shared bix tools). Never sent for Pro replies |
 | `tool_result` | `{"id", "content", "is_error"}` | its result |
 | `agent_started` | `{"thread", "anchor", "messages": [brief, reply]}` | Pro: an agent started (see "Agents") |
 | `agent_event` | `{"thread_id", "message_id", "event", "data"}` | Pro: a `text`, `thinking` or `status` event that belongs to an agent's reply |
@@ -328,7 +328,9 @@ is `400` and changes nothing.
 - `GET /internal/mcp/tools`, `POST /internal/mcp/tool`: Pro runs' MCP forwarder only
   (per-run token, from inside the container). Not for the frontend. Tools switched off on
   mcp.bix.computer are left out of the list and refused on call (`is_error`), checked on every
-  call (`capgate.py`).
+  call (`capgate.py`). The list also carries Matt's shared bix tools, from the host tool
+  service (`sharedtools.py`); their calls are forwarded there, which applies the switches to
+  them, and a call fails (`is_error`) when the service can't be reached.
 - Everything else serves `frontend/dist` (SPA: unknown paths get `index.html`).
 
 ## Appendix: log lines

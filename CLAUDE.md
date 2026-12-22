@@ -31,14 +31,24 @@ anchored to the exact text they came from. Models: local Ollama (the default), C
   API, Ollama/OpenRouter with forge guardrails), `pro.py` (runs `claude -p`),
   `cli_stream.py` (sorts the CLI's output between the reply and its agents), `loop.py` (the
   tool loop). `models.py` picks the provider and checks a (mode, model) choice.
-- `apptools.py`: app tools for every mode (none yet). `protools.py`: the Pro-only ones
-  (`capabilities`, `list_threads`, `read_thread`). Pro reaches both through `bix_mcp.py`, an
-  MCP forwarder to `/internal/mcp/*` with a per-run token. Every tool has a kind
-  (`apptools.Tool`) and a manifest id `ai-router.<name>` in `bix-infra/capabilities.toml`.
-- `capgate.py`: the switches on mcp.bix.computer (allowed = ceiling − toggles), checked on every
-  call through bix-infra's shared `capabilities.py`, mounted read-only (`CAPABILITIES_*` env).
-  Unset or unloadable: every tool is refused, chat goes on. `tests/fixtures/capabilities/` is a
-  vendored copy of that module (the build can't see bix-infra): refresh it when it changes.
+- `apptools.py`: ai.Bix's own app tools for every mode (none yet). `protools.py`: the Pro-only
+  ones (`capabilities`, `list_threads`, `read_thread`). Pro reaches both through `bix_mcp.py`, an
+  MCP forwarder to `/internal/mcp/*` with a per-run token. Each has a kind (`apptools.Tool`) and
+  a manifest id `ai-router.<name>` in `bix-infra/capabilities.toml`.
+- `sharedtools.py`: Matt's shared bix tools, run by a host service (bix-infra `mcp/toold.py`)
+  over a Unix socket (`BIX_TOOLD_SOCKET`, `/bix-toold/ai-bix.sock` in the container). No tool
+  code runs here: each turn lists them fresh (3 s cache) and every call is forwarded. Local,
+  API, OpenRouter and Pro turns all get them; only names listed to that turn or run are
+  forwarded, and one named like ai.Bix's own is skipped (ERROR). The service enforces the
+  switches and logs the usage line, so ai.Bix must not do either for them. Unset, unreachable
+  or a bad reply: no shared tools, a call is a tool error, ERROR once per state change, INFO
+  on recovery; chat and ai.Bix's own tools go on.
+- `capgate.py`: the switches on mcp.bix.computer (allowed = ceiling − toggles) for ai.Bix's own
+  tools only, checked on every call through bix-infra's shared `capabilities.py`, mounted
+  read-only (`CAPABILITIES_*` env). Unset or unloadable: every one is refused, chat goes on.
+  Every gated call logs bix-infra's usage line (`tool call agent=ai-bix tool=<id> result=<…>
+  ms=<n>`). `tests/fixtures/capabilities/` is a vendored copy of that module (the build can't
+  see bix-infra): refresh it when it changes.
 - `plugin/`: the Claude Code plugin Pro replies load: the `agents` skill, and
   `hooks/public_only.py`, which keeps page lookups off the private network.
 - `main.py`: routes; serves `frontend/dist` when it exists.

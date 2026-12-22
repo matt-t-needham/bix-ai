@@ -11,7 +11,7 @@ from collections.abc import Callable
 import apptools
 import config
 import db
-from apptools import RunContext
+from apptools import CallResult, RunContext
 from streaming.events import ToolSpec
 
 log = logging.getLogger("router")
@@ -33,7 +33,8 @@ class BadCall(Exception):
 
 def _capabilities(_conn: sqlite3.Connection, run: RunContext) -> str:
     name = config.CLAUDE_MODELS.get(run.model, (run.model,))[0]
-    tools = [*config.PRO_TOOLS.items(), *((t.name, t.description) for t in _specs())]
+    tools = [*config.PRO_TOOLS.items(),
+             *((t.name, t.description) for t in [*_specs(), *apptools.shared_offered(run)])]
     return "\n".join([
         f"Model: {name} ({run.model}).",
         "Tools:",
@@ -127,32 +128,38 @@ _PRO_ONLY: list[tuple[apptools.Tool, Callable[..., str]]] = [
      "read"), _read_thread),
 ]
 _TOOLS = {tool.spec.name: (tool.spec, fn) for tool, fn in _PRO_ONLY}
+OWN_NAMES = {*(t.spec.name for t in apptools.BUILTIN), *_TOOLS}   # a shared tool may not reuse these
 
 
 def defined() -> list[apptools.Tool]:
-    """Every tool a Pro run can reach: the app tools, then the Pro-only ones."""
-    return [*apptools.DEFINED, *(tool for tool, _ in _PRO_ONLY)]
+    """ai.Bix's own tools a Pro run can reach: the app tools, then the Pro-only ones.
+    The shared bix tools (sharedtools.py) come on top, from the host service."""
+    return [*apptools.BUILTIN, *(tool for tool, _ in _PRO_ONLY)]
 
 
 def _specs() -> list[ToolSpec]:
     return [t.spec for t in defined()]
 
 
+def mcp_entry(t: ToolSpec) -> dict:
+    return {"name": t.name, "description": t.description, "inputSchema": t.input_schema}
+
+
 def tool_list() -> list[dict]:
-    return [{"name": t.name, "description": t.description, "inputSchema": t.input_schema}
-            for t in _specs()]
+    return [mcp_entry(t) for t in _specs()]
 
 
-async def execute(run: RunContext, name: str, args: dict) -> tuple[str, bool]:
-    """Run one tool for a Pro run; (text, is_error)."""
+async def execute(run: RunContext, name: str, args: dict) -> CallResult:
+    """Run one tool for a Pro run."""
     if name not in _TOOLS:
         return await apptools.execute(run, name, args)
     spec, fn = _TOOLS[name]
     wanted = set(spec.input_schema["properties"])
     if set(args) != wanted:
         takes = ", ".join(sorted(wanted)) or "no arguments"
-        return f"{name} takes {takes}; it was given {', '.join(sorted(args)) or 'nothing'}.", True
+        return CallResult(f"{name} takes {takes}; it was given {', '.join(sorted(args)) or 'nothing'}.",
+                          "bad_input")
     try:
-        return await db.run(lambda conn: fn(conn, run, **args)), False
+        return CallResult(await db.run(lambda conn: fn(conn, run, **args)))
     except BadCall as e:
-        return str(e), True
+        return CallResult(str(e), "bad_input")

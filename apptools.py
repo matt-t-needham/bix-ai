@@ -8,7 +8,9 @@ and tools/call to this app's /internal/mcp/* routes with a per-run token
 (open_run/close_run). The token names the conversation and lane the run belongs
 to, so a tool acts on the right one and nothing else.
 
-There are none for every mode yet; phase 2 adds mark_question_answered here.
+ai.Bix's own app tools (BUILTIN) are none yet; phase 2 adds mark_question_answered here.
+Matt's shared bix tools aren't defined here: a host service runs them, and sharedtools.py
+lists them fresh for each turn and forwards their calls.
 """
 import logging
 import secrets
@@ -23,16 +25,37 @@ log = logging.getLogger("router")
 Kind = Literal["read", "act", "sudo"]
 
 
+# How a call came out, as bix-infra's usage line names it.
+Result = Literal["ok", "refused", "error", "bad_input", "unavailable"]
+
+
 @dataclass(frozen=True)
 class Tool:
-    """A tool ai.Bix exposes. The kind is required, so no tool can skip the
-    capabilities check (capgate.py)."""
+    """One of ai.Bix's own tools. The kind is required, so none can skip the
+    capabilities check (capgate.py). Its id in capabilities.toml is ai-router.<name>."""
     spec: ToolSpec
     kind: Kind
 
+    @property
+    def id(self) -> str:
+        return f"ai-router.{self.spec.name}"
 
-DEFINED: list[Tool] = []
-TOOLS: list[ToolSpec] = [t.spec for t in DEFINED]
+
+@dataclass(frozen=True)
+class CallResult:
+    text: str
+    result: Result = "ok"
+
+    @property
+    def is_error(self) -> bool:
+        return self.result != "ok"
+
+
+BUILTIN: list[Tool] = []
+
+
+def specs() -> list[ToolSpec]:
+    return [t.spec for t in BUILTIN]
 
 
 @dataclass(frozen=True)
@@ -45,6 +68,7 @@ class RunContext:
 
 
 _runs: dict[str, RunContext] = {}
+_shared_offered: dict[RunContext, list[ToolSpec]] = {}   # what each open run last listed
 
 
 def open_run(ctx: RunContext) -> str:
@@ -54,14 +78,26 @@ def open_run(ctx: RunContext) -> str:
 
 
 def close_run(token: str) -> None:
-    _runs.pop(token, None)
+    ctx = _runs.pop(token, None)
+    if ctx is not None:
+        _shared_offered.pop(ctx, None)
 
 
 def run_context(token: str) -> RunContext | None:
     return _runs.get(token) if token else None
 
 
-async def execute(ctx: RunContext, name: str, args: dict) -> tuple[str, bool]:
-    """Run one tool for a run; (text, is_error)."""
+def set_shared_offered(ctx: RunContext, tools: list[ToolSpec]) -> None:
+    """The shared tools an open (Pro) run was just listed; only those may be called."""
+    if ctx in _runs.values():
+        _shared_offered[ctx] = tools
+
+
+def shared_offered(ctx: RunContext) -> list[ToolSpec]:
+    return _shared_offered.get(ctx, [])
+
+
+async def execute(ctx: RunContext, name: str, args: dict) -> CallResult:
+    """Run one of ai.Bix's own app tools for a run (none yet)."""
     log.warning("unknown tool called name=%s conv=%d", name, ctx.conversation_id)
-    return f"Unknown tool: {name}", True
+    return CallResult(f"Unknown tool: {name}", "error")
