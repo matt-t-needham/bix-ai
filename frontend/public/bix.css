@@ -3,7 +3,7 @@
  * Served at https://bix.computer/bix.css (from the `bix` repo). Link it before
  * an app's own styles:
  *
- *   <link rel="stylesheet" href="https://bix.computer/bix.css">
+ *   <link rel="stylesheet" href="https://bix.computer/bix.css?v=kit1">
  *
  * Palette is Catppuccin: Mocha (dark) is the default; Latte (light) applies
  * under [data-theme="light"] or .latte for apps that offer a light mode.
