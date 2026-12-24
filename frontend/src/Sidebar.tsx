@@ -22,7 +22,7 @@ export function Sidebar({ level, setLevel, conversations, currentId, onSelect, o
       <div className="level l1">
         <div className="side-head">
           <span className="bix-label">Chats</span>
-          <button className="ghost" onClick={onNew}>New chat</button>
+          <button className="bix-button ghost small" onClick={onNew}>New chat</button>
         </div>
         <nav className="side-scroll" aria-label="Conversations">
           {conversations.length === 0 ? <p className="hint">No chats yet.</p> : null}
@@ -35,8 +35,8 @@ export function Sidebar({ level, setLevel, conversations, currentId, onSelect, o
         </nav>
       </div>
       <div className="level l2">
-        <div className="side-head">
-          <button className="ghost back" onClick={() => setLevel(1)}><span aria-hidden="true">‹</span> Chats</button>
+        <div className="side-head bix-sheet-head">
+          <button className="bix-back" onClick={() => setLevel(1)}>Back</button>
         </div>
         <div className="side-scroll">
           {full ? <InThisChat /> : <p className="hint">Pick or start a chat.</p>}

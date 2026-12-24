@@ -19,20 +19,24 @@ button:disabled { cursor: default; opacity: 0.45; }
 .mono { font-family: var(--bix-mono, ui-monospace, Menlo, monospace); }
 .hint { color: var(--bix-text-faint, #6c7086); font-size: 0.9rem; line-height: 1.5; }
 
-.ghost, .linkish {
+/* Quiet inline text actions (Edit, Remove, Show all): smaller than a kit button. */
+.linkish {
   background: none;
   border: 0;
   border-radius: 6px;
-  min-height: 44px;
-  padding: 0 10px;
+  min-height: 32px;
+  padding: 0 6px;
+  font-size: 0.8rem;
   color: var(--bix-text-soft, #a6adc8);
 }
-.ghost:hover:not(:disabled), .linkish:hover:not(:disabled) { color: var(--bix-text, #cdd6f4); background: var(--bix-surface, #313244); }
-.linkish { min-height: 32px; padding: 0 6px; font-size: 0.8rem; }
-.bix-button { min-height: 44px; padding: 0 16px; }
+.linkish:hover:not(:disabled) { color: var(--bix-text, #cdd6f4); background: var(--bix-surface, #313244); }
+/* Kit buttons keep a 44px tap target even when .small (the kit's 32px is for dense rows). */
+.bix-button.small { min-height: var(--bix-tap, 44px); }
 
 /* ── Layout ───────────────────────────────────────────────────────────── */
-.app { height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); }
+/* The head runs across the top (crumb first, on the gutter); the sidebar and
+   the chat share the row below it. */
+.app { height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .sidebar {
   position: fixed; inset: 0 auto 0 0; z-index: 30;
   width: min(86vw, 320px);
@@ -46,43 +50,32 @@ button:disabled { cursor: default; opacity: 0.45; }
 .app[data-drawer="1"] .sidebar { transform: none; }
 .scrim { position: fixed; inset: 0; z-index: 25; background: var(--bix-bg-deep, #11111b); opacity: 0.6; }
 
-.main { display: flex; flex-direction: column; min-width: 0; height: 100dvh; }
+.main { grid-row: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .top {
-  display: flex; align-items: center; gap: 8px;
-  min-height: 52px;
-  padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+  grid-column: 1 / -1;
+  padding: max(6px, env(safe-area-inset-top)) max(var(--bix-gutter, 16px), env(safe-area-inset-right)) 0 max(var(--bix-gutter, 16px), env(safe-area-inset-left));
   border-bottom: 1px solid var(--bix-border, #313244);
 }
-.top .bix-site { white-space: nowrap; }
-.picker {
-  margin-left: auto;
-  min-width: 0; max-width: 46vw;
-  min-height: 44px;
-  font-size: 16px;
-  background: var(--bix-surface, #313244);
-  border: 1px solid var(--bix-border-strong, #45475a);
-  border-radius: 6px;
-  padding: 0 8px;
-}
+/* "ai" is shorter than the kit's 1.5em level minimum, which left a gap after it. */
+.top .bix-site > a:not(:first-child) { flex: none; min-width: 0; }
+.picker { width: auto; min-width: 0; max-width: 46vw; padding: 0 8px; }
 .scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
-.column { width: 100%; max-width: 46rem; margin: 0 auto; padding: 0 16px; }
+/* A reading column for the chat, left-anchored on the gutter like every page. */
+.column { width: 100%; max-width: calc(46rem + 2 * var(--bix-gutter, 16px)); margin: 0; padding: 0 var(--bix-gutter, 16px); }
 .foot { padding-top: 8px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-.conv-title { font-size: clamp(1.7rem, 5vw, 2.4rem); margin: 28px 0 18px; overflow-wrap: anywhere; }
+.conv-title { margin-top: 24px; overflow-wrap: anywhere; }
 
-/* Room for the model picker between the top bar's buttons on a phone. */
-@media (max-width: 479.98px) {
-  .top .bix-site { display: none; }
-  .picker { max-width: none; }
-}
+/* Phone: the crumb gets the head's first line, the controls the second. */
 @media (max-width: 899.98px) {
-  .top { gap: 4px; }
-  .top .ghost { padding: 0 6px; }
-  .picker { padding: 0 4px; }
+  .top { flex-wrap: wrap; gap: 0 8px; padding-bottom: 6px; }
+  .top > .bix-site { flex: 1 1 100%; }
+  .top > .bix-actions { flex: 1 1 100%; }
+  .picker { flex: 1 1 auto; max-width: none; }
 }
 @media (min-width: 900px) {
-  .app { grid-template-columns: 280px minmax(0, 1fr); }
+  .app { grid-template-columns: calc(var(--bix-gutter, 16px) + 232px) minmax(0, 1fr); }
   .app[data-collapsed="1"] { grid-template-columns: 0 minmax(0, 1fr); }
-  .sidebar { position: relative; inset: auto; width: auto; transform: none; transition: none; z-index: auto; }
+  .sidebar { grid-row: 2; position: relative; inset: auto; width: auto; transform: none; transition: none; z-index: auto; }
   .app[data-collapsed="1"] .sidebar { visibility: hidden; border: 0; }
   .scrim { display: none; }
 }
@@ -93,13 +86,13 @@ button:disabled { cursor: default; opacity: 0.45; }
 .level { width: 50%; display: flex; flex-direction: column; min-height: 0; }
 .side-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  min-height: 52px; padding: env(safe-area-inset-top) 8px 0 16px;
+  min-height: 56px; padding: env(safe-area-inset-top) 8px 0 var(--bix-gutter, 16px);
   border-bottom: 1px solid var(--bix-border, #313244);
 }
-.l2 .side-head { padding-left: 4px; }
-.side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px max(16px, env(safe-area-inset-bottom)); }
+/* Items carry 12px of hover padding, so their text lines up on the gutter. */
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px max(16px, env(safe-area-inset-bottom)) calc(var(--bix-gutter, 16px) - 12px); }
 .side-scroll section { margin-top: 18px; }
-.side-scroll h3 { margin: 0 8px 6px; font-weight: 400; }
+.side-scroll h3 { margin: 0 12px 6px; font-weight: 400; }
 .side-scroll .hint { margin: 4px 12px; font-size: 0.82rem; }
 .side-convo { margin: 10px 12px 0; font-size: 1.25rem; font-weight: 300; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .side-item {
@@ -113,21 +106,10 @@ button:disabled { cursor: default; opacity: 0.45; }
 .side-sub { font-size: 0.75rem; color: var(--bix-text-muted, #7f849c); display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .side-row { display: flex; align-items: center; }
 .side-row .side-item { flex: 1; min-width: 0; }
-.back span { margin-right: 2px; }
 
-/* ── Status shapes (never colour alone) ──────────────────────────────── */
-.status { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; color: var(--bix-text-soft, #a6adc8); }
-.shape { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; }
-.shape-ring { border: 1.5px solid currentColor; }                       /* open, running */
-.shape-dot { background: currentColor; }                                /* done */
-.shape-stopped { border-radius: 1px; background: currentColor; }        /* a square */
-.shape-warn {
-  display: inline-grid; place-items: center;
-  width: 16px; height: 16px;
-  border: 1.5px solid var(--bix-warn, #f9e2af);
-  color: var(--bix-warn, #f9e2af);
-  font: 700 11px/1 var(--bix-sans, sans-serif);
-}
+/* ── Status: the kit's .bix-status shapes, plus a square for "stopped" ── */
+.bix-status[data-s="stopped"]::before { background: var(--bix-text-muted, #7f849c); border-radius: 1px; width: 0.6em; height: 0.6em; margin: 0 0.22em; }
+.side-sub .bix-status, .meta .bix-status, .panel-head .bix-status, .agent-line .bix-status { font-size: 0.75rem; }
 
 /* ── Messages ─────────────────────────────────────────────────────────── */
 .messages { padding-bottom: 24px; }
@@ -193,8 +175,8 @@ mark { background: none; color: inherit; cursor: pointer; border-radius: 2px; }
 .agent-line a { text-decoration: none; }
 /* The gap before the state is a widened space: unlike a margin, it goes when the state wraps. */
 .agent-line [role="button"] { word-spacing: 6px; }
-.agent-line mark, .agent-line .status { word-spacing: normal; }
-.agent-line .status { white-space: nowrap; user-select: none; -webkit-user-select: none; }
+.agent-line mark, .agent-line .bix-status { word-spacing: normal; }
+.agent-line .bix-status { white-space: nowrap; user-select: none; -webkit-user-select: none; }
 .hl-note { border-bottom: 2px dashed var(--bix-text-muted, #7f849c); }
 .hl-bookmark { border-bottom: 2px dotted var(--bix-text-muted, #7f849c); }
 mark.flash { animation: flash 1.6s ease-out; }
@@ -210,7 +192,7 @@ mark.flash { animation: flash 1.6s ease-out; }
   font-size: 0.88rem; line-height: 1.45;
 }
 .fold:hover { background: var(--bix-bg-sunken, #181825); }
-.fold .shape { margin-right: 6px; vertical-align: 1px; }
+.fold .bix-status { margin-right: 6px; vertical-align: 1px; }
 .fold-label { color: var(--bix-text-muted, #7f849c); }
 
 /* ── Composer and edit box ────────────────────────────────────────────── */
@@ -239,12 +221,12 @@ textarea {
 .panel.under { display: none; }
 .panel-head {
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px;
-  min-height: 52px; padding: 0 12px 0 4px;
+  min-height: 56px; padding: 0 12px 0 var(--bix-gutter, 16px);
   border-bottom: 1px solid var(--bix-border, #313244);
 }
 .agent-title { padding: 8px 0; font-size: 0.95rem; line-height: 1.3; overflow-wrap: anywhere; }
-.panel-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 16px; }
-.panel-foot { padding: 8px 16px max(12px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; }
+.panel-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px var(--bix-gutter, 16px); }
+.panel-foot { padding: 8px var(--bix-gutter, 16px) max(12px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; }
 .done-btn { align-self: flex-end; }
 .quoted {
   margin: 4px 0 12px; padding: 8px 12px;
@@ -256,15 +238,12 @@ textarea {
 }
 .summary { margin-top: 8px; padding: 12px; border: 1px solid var(--bix-border, #313244); border-radius: 8px; }
 .summary p { margin: 6px 0 0; line-height: 1.5; }
-textarea.note {
-  width: 100%; min-height: 12rem;
-  border: 1px solid var(--bix-border-strong, #45475a); border-radius: 10px;
-  background: var(--bix-bg-sunken, #181825);
-}
+textarea.note { min-height: 12rem; }
 .save { display: inline-flex; align-items: center; gap: 6px; }
 
 @media (min-width: 900px) {
-  :root { --panel-w: min(34rem, 44vw); --top-h: calc(52px + env(safe-area-inset-top)); }
+  :root { --panel-w: min(34rem, 44vw); --top-h: calc(57px + env(safe-area-inset-top)); }
+  .panel-head, .panel-scroll, .panel-foot { padding-left: 16px; padding-right: 16px; }
   .panel {
     inset: 0 0 0 auto; width: var(--panel-w);
     z-index: 15;
@@ -282,13 +261,12 @@ textarea.note {
   .panel[data-inset="2"] { width: calc(var(--panel-w) - 64px); }
   .panel[data-inset="3"] { width: calc(var(--panel-w) - 96px); }
   .panel[data-inset="4"] { width: calc(var(--panel-w) - 128px); }
-  /* ≥ 1200px the main column narrows to the space left of the stack;
-     900-1200px the stack overlays it, below the top bar so that the
-     model picker and Settings stay in reach. */
+  /* The stack sits below the head, so the crumb, model picker and Settings
+     stay in reach. >= 1200px the chat narrows to the space left of the stack;
+     900-1200px the stack overlays it. */
   .top { min-height: var(--top-h); }
   .panel:not(.settings) { top: var(--top-h); }
   @media (min-width: 1200px) {
-    .panel:not(.settings) { top: 0; }
     .app[data-panels="1"] .main { padding-right: var(--panel-w); }
   }
 }
@@ -306,13 +284,7 @@ textarea.note {
   border-bottom: 1px solid var(--bix-border, #313244);
 }
 .setting > :first-child { flex: none; }
-.setting select {
-  min-width: 72px; min-height: 44px; padding: 0 8px;
-  font-size: 16px;
-  background: var(--bix-surface, #313244);
-  border: 1px solid var(--bix-border-strong, #45475a);
-  border-radius: 6px;
-}
+.setting select { width: auto; min-width: 72px; padding: 0 8px; }
 .reading { min-width: 0; text-align: right; overflow-wrap: anywhere; color: var(--bix-text-soft, #a6adc8); }
 .reading small { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--bix-text-muted, #7f849c); }
 .problem { display: inline-flex; align-items: center; gap: 6px; }

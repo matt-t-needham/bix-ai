@@ -185,7 +185,7 @@ export function App() {
       setStack(base);
     }
     if (!window.matchMedia(WIDE).matches) setDrawer(false);
-    if (focus) window.setTimeout(() => document.querySelector<HTMLElement>(".panel.is-top .back")?.focus(), 60);
+    if (focus) window.setTimeout(() => document.querySelector<HTMLElement>(".panel.is-top .bix-back")?.focus(), 60);
     if (scroll || anchor.kind === "bookmark") {
       // After the panels render: bring the passage into view and flash it.
       window.setTimeout(() => {
@@ -390,6 +390,27 @@ export function App() {
   return (
     <Ctx.Provider value={state}>
       <div className="app" data-collapsed={collapsed ? "1" : "0"} data-drawer={drawer ? "1" : "0"} data-panels={stack.length ? "1" : "0"}>
+        <header className="bix-head top" inert={settings}>
+          <nav className="bix-site" aria-label="Breadcrumb">
+            <a href="https://bix.computer/">bix.computer</a><span className="sep">/</span>
+            {convId === null ? <span aria-current="page">ai</span> : (
+              <>
+                <a href="/" onClick={(e) => {
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  setConvId(null);
+                }}>ai</a>
+                <span className="sep">/</span>
+                <span aria-current="page">{title || "…"}</span>
+              </>
+            )}
+          </nav>
+          <div className="bix-actions">
+            <button className="bix-button ghost small" onClick={toggleSidebar} aria-expanded={!collapsed}>Chats</button>
+            <ModelPicker models={models} choice={choice} onChange={(v) => void changeModel(v)} />
+            <button className="bix-button ghost small" ref={settingsButton} aria-haspopup="dialog" onClick={() => setSettings(true)}>Settings</button>
+          </div>
+        </header>
         <aside className="sidebar" aria-label="Sidebar" inert={settings}>
           <Sidebar
             level={level}
@@ -408,15 +429,9 @@ export function App() {
         </aside>
         {drawer ? <div className="scrim" onClick={() => setDrawer(false)} /> : null}
         <main className="main" inert={settings}>
-          <header className="top">
-            <button className="ghost" onClick={toggleSidebar} aria-expanded={!collapsed}>Chats</button>
-            <span className="bix-site"><a href="https://bix.computer/">bix.computer</a><span className="sep">/</span>ai</span>
-            <ModelPicker models={models} choice={choice} onChange={(v) => void changeModel(v)} />
-            <button className="ghost" ref={settingsButton} aria-haspopup="dialog" onClick={() => setSettings(true)}>Settings</button>
-          </header>
           <div className="scroll" ref={scrollRef}>
             <div className="column">
-              <h1 className="bix-title conv-title">{title}{needsDot(title) && <i className="bix-dot">.</i>}</h1>
+              <h1 className="bix-title bix-h1 conv-title">{title}{needsDot(title) && <i className="bix-dot">.</i>}</h1>
               {full ? <Messages lane={null} /> : null}
               {full && mainMessages.length === 0 ? <p className="hint">Ask anything. Select text in a reply to thread, note or bookmark it.</p> : null}
             </div>
@@ -430,9 +445,9 @@ export function App() {
         {menu && !settings ? <SelectionMenu menu={menu} onOpen={() => setMenu({ ...menu, open: true })} onPick={(k) => void createAnchor(k)} onClose={() => setMenu(null)} /> : null}
         {toast ? (
           <div className="toast" role="alert">
-            <span className="shape shape-warn" aria-hidden="true">!</span>
+            <span className="bix-status" data-s="warn" aria-hidden="true" />
             <span>{toast}</span>
-            <button className="ghost" onClick={() => setToast(null)}>Dismiss</button>
+            <button className="bix-button ghost small" onClick={() => setToast(null)}>Dismiss</button>
           </div>
         ) : null}
       </div>
@@ -451,7 +466,7 @@ function ModelPicker({ models, choice, onChange }: { models: ModelsCatalogue | n
   const value = choice ? `${choice.mode}|${choice.model}` : "";
   const known = groups.some((g) => g.items.some((i) => `${g.mode}|${i.id}` === value));
   return (
-    <select className="picker" aria-label="Model" value={value} disabled={!choice} onChange={(e) => onChange(e.target.value)}>
+    <select className="bix-input picker" aria-label="Model" value={value} disabled={!choice} onChange={(e) => onChange(e.target.value)}>
       {!known ? <option value={value}>{choice ? choice.model : "…"}</option> : null}
       {groups.map((g) => (
         <optgroup key={g.mode} label={g.label}>

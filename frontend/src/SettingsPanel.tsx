@@ -78,9 +78,9 @@ export function SettingsPanel({ opener, onClose, fail }: Props) {
     <>
       <div className="settings-scrim" onClick={onClose} />
       <div className="panel settings" role="dialog" aria-modal="true" aria-label="Settings">
-        <header className="panel-head">
+        <header className="panel-head bix-sheet-head">
           <h2 className="bix-label">Settings</h2>
-          <button className="ghost" ref={closeRef} onClick={onClose}>Close</button>
+          <button className="bix-button ghost small" ref={closeRef} onClick={onClose}>Close</button>
         </header>
         <div className="panel-scroll">
           <AgentCap fail={fail} />
@@ -157,7 +157,7 @@ function AgentCap({ fail }: { fail: (message: string) => void }) {
     <>
       <Row label={<label htmlFor="max-agents">Agents at once</label>}>
         <Loaded from={loaded}>{(s) => (
-          <select id="max-agents" value={wanted ?? saved ?? s.max_agents} onChange={(e) => void pick(Number(e.target.value))}>
+          <select id="max-agents" className="bix-input" value={wanted ?? saved ?? s.max_agents} onChange={(e) => void pick(Number(e.target.value))}>
             {AGENT_CHOICES.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         )}</Loaded>
@@ -183,7 +183,7 @@ function Loaded<T>({ from, children }: { from: Load<T>; children: (value: T) => 
 }
 
 function Problem({ children }: { children: ReactNode }) {
-  return <span className="problem"><span className="shape shape-warn" aria-hidden="true">!</span>{children}</span>;
+  return <span className="problem"><span className="bix-status" data-s="warn" aria-hidden="true" />{children}</span>;
 }
 
 function Gpu({ gpu }: { gpu: SystemReading["gpu"] }) {
