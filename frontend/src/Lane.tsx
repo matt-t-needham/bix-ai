@@ -138,7 +138,7 @@ function EditBox({ initial, onSave, onCancel }: { initial: string; onSave: (s: s
       <AutoText value={text} onChange={setText} autoFocus onSubmit={() => text.trim() && onSave(text)} />
       <div className="row">
         <button className="bix-button" disabled={!text.trim() || text === initial} onClick={() => onSave(text)}>Save and resend</button>
-        <button className="ghost" onClick={onCancel}>Cancel</button>
+        <button className="bix-button ghost" onClick={onCancel}>Cancel</button>
       </div>
     </div>
   );
@@ -198,7 +198,7 @@ export function Composer({ lane, placeholder }: { lane: Lane; placeholder: strin
         onSubmit={send}
       />
       {busyHere ? (
-        <button className="ghost" onClick={() => actions.stop(lane)}>Stop</button>
+        <button className="bix-button ghost" onClick={() => actions.stop(lane)}>Stop</button>
       ) : (
         <button className="bix-button" disabled={!text.trim()} onClick={send}>Send</button>
       )}

@@ -66,10 +66,8 @@ export function PanelStack({ stack, inert }: { stack: Panel[]; inert: boolean })
 function PanelHead({ title, status, agent = false }: { title: string; status?: StatusWord; agent?: boolean }) {
   const { actions } = useApp();
   return (
-    <header className="panel-head">
-      <button className="ghost back" onClick={() => actions.closePanel()} aria-label="Back">
-        <span aria-hidden="true">‹</span> Back
-      </button>
+    <header className="panel-head bix-sheet-head">
+      <button className="bix-back" onClick={() => actions.closePanel()}>Back</button>
       <span className={agent ? "agent-title" : "bix-label"}>{title}</span>
       {status ? <Status status={status} /> : <span />}
     </header>
@@ -136,7 +134,7 @@ function UserThreadPanel({ threadId }: { threadId: number }) {
         <div className="panel-foot">
           <Composer key={`${full.conversation.id}:${threadId}`} lane={threadId} placeholder="Reply in this thread" />
           <button
-            className="ghost done-btn"
+            className="bix-button ghost small done-btn"
             disabled={!canFinish || marking || busy.has(laneKey(threadId))}
             title={canFinish ? "Summarise and fold back into the main thread" : "Needs a reply first"}
             onClick={() => void finish()}
@@ -189,11 +187,11 @@ function NotePanel({ anchorId }: { anchorId: number }) {
       <PanelHead title="Note" />
       <div className="panel-scroll">
         <Quoted anchor={anchor} />
-        <textarea className="note" value={text} autoFocus placeholder="Your note. Never sent to the model." onChange={(e) => change(e.target.value)} />
+        <textarea className="bix-input note" value={text} autoFocus placeholder="Your note. Never sent to the model." onChange={(e) => change(e.target.value)} />
         <div className="meta">
           <span className={`save save-${state}`} role="status">
             {state === "saved" ? "Saved" : state === "saving" ? "Saving…" : (
-              <><span className="shape shape-warn" aria-hidden="true">!</span> Not saved: {err}</>
+              <><span className="bix-status" data-s="warn" aria-hidden="true" /> Not saved: {err}</>
             )}
           </span>
           <button className="linkish" onClick={() => void actions.deleteAnchor(anchor.id)}>Delete note</button>

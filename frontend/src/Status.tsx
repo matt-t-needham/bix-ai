@@ -1,15 +1,16 @@
 // A thread's or agent's state as a shape plus the word, never colour alone.
+// The kit's .bix-status shapes, plus a local square for "stopped".
 
 import type { AgentState } from "./api";
 
 export type StatusWord = "open" | "done" | AgentState;
 
-const SHAPE: Record<StatusWord, string> = { open: "ring", running: "ring", done: "dot", failed: "warn", stopped: "stopped" };
+const KIT: Record<StatusWord, string> = { open: "idle", running: "idle", done: "ok", failed: "warn", stopped: "stopped" };
 
 export function Shape({ status }: { status: StatusWord }) {
-  return <span className={`shape shape-${SHAPE[status]}`} aria-hidden="true">{status === "failed" ? "!" : null}</span>;
+  return <span className="bix-status" data-s={KIT[status]} aria-hidden="true" />;
 }
 
 export function Status({ status }: { status: StatusWord }) {
-  return <span className="status"><Shape status={status} /> {status}</span>;
+  return <span className="bix-status" data-s={KIT[status]}>{status}</span>;
 }

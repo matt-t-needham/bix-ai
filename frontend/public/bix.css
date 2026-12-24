@@ -9,8 +9,8 @@
  * under [data-theme="light"] or .latte for apps that offer a light mode.
  * Apps should use the semantic tokens (--bix-bg, --bix-text, --bix-accent…)
  * and keep a literal fallback, e.g. var(--bix-bg, #1e1e2e), so they still
- * render if this file fails to load. Design rules: bix-infra/CLAUDE.md,
- * "Design system".
+ * render if this file fails to load. Design rules: bix/CLAUDE.md,
+ * "Design system"; the page kit below is the standard every page uses.
  */
 
 :root {
@@ -46,6 +46,12 @@
   --bix-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --bix-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
+  /* Layout: every page's content starts at the homepage's left gutter */
+  --bix-gutter: max(16px, 5vw);
+  --bix-measure: 60rem;      /* widest a reading/content column gets */
+  --bix-tap: 44px;           /* minimum tap target */
+  --bix-radius: 8px;         /* panels, inputs, buttons (6px for small chips) */
+
   color-scheme: dark;
 }
 
@@ -75,11 +81,30 @@ body {
 
 /* ── Primitives (opt-in classes) ──────────────────────────────────────── */
 
-/* Small grey site name / breadcrumb at the top of a page: "bix.computer / blog" */
-.bix-site { font-size: 0.85rem; color: var(--bix-text-faint); }
-.bix-site a { color: inherit; text-decoration: none; transition: color 0.2s; }
+/* Breadcrumb, first thing in the top-left of every page and view:
+     <nav class="bix-site" aria-label="Breadcrumb">
+       <a href="https://bix.computer/">bix.computer</a><span class="sep">/</span>
+       <a href="/">fetch</a><span class="sep">/</span>
+       <span aria-current="page">activity</span>
+     </nav>
+   Every level but the last is a link; the crumb is how you go back. On a
+   phone it stays on one line: middle levels shrink with an ellipsis first. */
+.bix-site {
+  display: flex; align-items: center; min-width: 0; min-height: var(--bix-tap);
+  font-size: 0.85rem; line-height: 1.2; color: var(--bix-text-faint);
+  white-space: nowrap;
+}
+.bix-site > * { flex: 0 100 auto; min-width: 1.5em; overflow: hidden; text-overflow: ellipsis; }
+.bix-site > a:first-child { flex-shrink: 0; }
+.bix-site > :last-child:not(:first-child) { flex-shrink: 1; min-width: 3em; }   /* middle levels give way first */
+.bix-site > .sep { flex: none; min-width: 0; overflow: visible; margin: 0 0.5em; color: var(--bix-border-strong); }
+.bix-site a {
+  color: inherit; text-decoration: none; transition: color 0.2s;
+  padding: 12px 0; margin: -12px 0;        /* 44px tap height, no layout shift */
+}
 .bix-site a:hover { color: var(--bix-text); }
-.bix-site .sep { margin: 0 0.5em; color: var(--bix-border-strong); }
+.bix-site [aria-current] { color: var(--bix-text-muted); }
+.bix-site a:focus-visible { outline: 2px solid var(--bix-accent); outline-offset: 2px; border-radius: 3px; }
 
 /* Titles: light weight, tight tracking, ending in an accent full stop:
    <h1 class="bix-title">BeatShare<i class="bix-dot">.</i></h1> */
@@ -122,3 +147,124 @@ body {
   cursor: pointer;
 }
 .bix-button:hover { filter: brightness(1.08); }
+
+/* ── Page kit ─────────────────────────────────────────────────────────────
+   The standard every bix page is built from. One page = one .bix-page:
+
+     <body class="bix-app">                 (optional: fixed-height app shell)
+       <div class="bix-page">
+         <header class="bix-head">
+           <nav class="bix-site">…</nav>      breadcrumb, always first
+           <div class="bix-actions">…</div>   optional, top-right
+         </header>
+         <h1 class="bix-title bix-h1">Fetch<i class="bix-dot">.</i></h1>
+         <main class="bix-main">…</main>      content, left-anchored
+       </div>
+     </body>
+
+   Content is never centred: it starts at --bix-gutter like the homepage and
+   is at most --bix-measure wide. Full-screen tools (editors, chat, graphs)
+   may run their work area edge to edge, but their .bix-head still sits on
+   the gutter. One breakpoint: 900px. */
+
+
+.bix-app { margin: 0; height: 100dvh; overflow: hidden; }
+.bix-app > .bix-page { height: 100%; overflow-y: auto; overflow-x: hidden; }
+
+.bix-page, .bix-page * { box-sizing: border-box; }
+.bix-page {
+  padding:
+    0 max(var(--bix-gutter), env(safe-area-inset-right))
+    max(32px, env(safe-area-inset-bottom)) max(var(--bix-gutter), env(safe-area-inset-left));
+}
+.bix-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 56px; padding-top: max(6px, env(safe-area-inset-top));
+}
+.bix-head > .bix-site { flex: 1 1 auto; }
+.bix-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.bix-main { max-width: var(--bix-measure); }
+.bix-main.wide { max-width: none; }
+
+/* Type scale */
+.bix-h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); margin: 8px 0 20px; }
+.bix-h2 {                                   /* section heading, as on the homepage */
+  font-size: 1.15rem; line-height: 1.3; font-weight: 300; letter-spacing: -0.015em;
+  color: var(--bix-accent); margin: 28px 0 10px;
+}
+.bix-muted { color: var(--bix-text-soft); }
+.bix-faint { color: var(--bix-text-faint); }
+.bix-num, .bix-mono { font-family: var(--bix-mono); font-variant-numeric: tabular-nums; }
+@media (min-width: 900px) { .bix-h2 { font-size: 1.3rem; } }
+
+/* Buttons. One primary (.bix-button) per view; everything else is .ghost. */
+.bix-button { min-height: var(--bix-tap); border-radius: var(--bix-radius); padding: 0 16px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4em; text-decoration: none; }
+.bix-button.ghost { background: transparent; color: var(--bix-text); border: 1px solid var(--bix-border-strong); }
+.bix-button.ghost:hover { filter: none; background: var(--bix-surface); }
+.bix-button.danger { background: transparent; color: var(--bix-danger); border: 1px solid currentColor; }
+.bix-button.small { min-height: 32px; padding: 0 10px; font-size: 0.82rem; }
+.bix-button:disabled { opacity: 0.45; cursor: default; filter: none; }
+.bix-button:focus-visible, .bix-input:focus-visible { outline: 2px solid var(--bix-accent); outline-offset: 2px; }
+
+/* Back: only for a sheet or panel that covers the page without changing the
+   URL (where the breadcrumb can't take you back). Always this exact text. */
+.bix-back {
+  display: inline-flex; align-items: center; min-height: var(--bix-tap); padding: 0 10px 0 0;
+  background: none; border: 0; color: var(--bix-text-soft); font: 400 0.95rem var(--bix-sans);
+  cursor: pointer; text-decoration: none;
+}
+.bix-back::before { content: "\2039"; font-size: 1.35em; line-height: 1; margin-right: 0.3em; }
+.bix-back:hover { color: var(--bix-text); }
+
+/* Inputs */
+.bix-input {
+  font: 400 16px var(--bix-sans); color: var(--bix-text);
+  background: var(--bix-bg-sunken); border: 1px solid var(--bix-border-strong);
+  border-radius: var(--bix-radius); min-height: var(--bix-tap); padding: 0 12px; width: 100%;
+}
+textarea.bix-input { padding: 10px 12px; min-height: 6em; resize: vertical; }
+.bix-input::placeholder { color: var(--bix-text-faint); }
+.bix-field { display: grid; gap: 6px; margin: 0 0 14px; }
+.bix-field > label, .bix-field > .bix-label { color: var(--bix-text-faint); }
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--bix-accent); }
+
+/* Lists and panels. Prefer hairline-divided rows (like the homepage) to cards. */
+.bix-list { list-style: none; margin: 0; padding: 0; }
+.bix-list > * { padding: 12px 0; border-top: 1px solid var(--bix-border); }
+.bix-list > *:last-child { border-bottom: 1px solid var(--bix-border); }
+.bix-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--bix-tap); }
+.bix-panel { background: var(--bix-bg-sunken); border: 1px solid var(--bix-border); border-radius: var(--bix-radius); padding: 16px; }
+
+/* Tables: hairline rows, uppercase faint headers, numbers right-aligned mono */
+.bix-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.bix-table th { text-align: left; font-weight: 400; font-size: 0.7rem; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--bix-text-faint); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--bix-border-strong); }
+.bix-table td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--bix-border); vertical-align: top; }
+.bix-table th:last-child, .bix-table td:last-child { padding-right: 0; }
+.bix-table .n { text-align: right; font-family: var(--bix-mono); font-variant-numeric: tabular-nums; }
+
+/* Tabs / segmented views: text with an accent underline on the current one */
+.bix-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--bix-border); overflow-x: auto; }
+.bix-tabs > * { min-height: var(--bix-tap); display: inline-flex; align-items: center; background: none; border: 0;
+  padding: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--bix-text-soft); font: 400 0.95rem var(--bix-sans);
+  text-decoration: none; cursor: pointer; white-space: nowrap; }
+.bix-tabs > [aria-selected="true"], .bix-tabs > [aria-current] { color: var(--bix-text); border-bottom-color: var(--bix-accent); }
+
+/* Status: always a shape as well as a colour (Matt is colourblind).
+   <span class="bix-status" data-s="ok">Synced</span>   ok ● · warn ! · err ✕ · idle ○ */
+.bix-status { display: inline-flex; align-items: center; gap: 0.45em; font-size: 0.88rem; color: var(--bix-text-soft); }
+.bix-status::before { flex: none; display: inline-grid; place-items: center; width: 1.05em; height: 1.05em;
+  border-radius: 50%; font: 700 0.7em/1 var(--bix-sans); content: ""; }
+.bix-status[data-s="ok"]::before   { background: var(--bix-ok); width: 0.6em; height: 0.6em; margin: 0 0.22em; }
+.bix-status[data-s="warn"]::before { content: "!"; color: var(--bix-warn); border: 1.5px solid currentColor; }
+.bix-status[data-s="err"]::before  { content: "\2715"; color: var(--bix-danger); border: 1.5px solid currentColor; border-radius: 3px; }
+.bix-status[data-s="idle"]::before { border: 1.5px solid var(--bix-text-faint); width: 0.6em; height: 0.6em; margin: 0 0.22em; }
+
+/* Empty and notice text */
+.bix-empty { color: var(--bix-text-muted); padding: 24px 0; }
+.bix-notice { border: 1px solid var(--bix-border-strong); border-radius: var(--bix-radius); padding: 10px 14px; color: var(--bix-text-soft); }
+
+/* Sheets: a panel that covers the page (phones) or sits beside it (>= 900px).
+   Its header starts with .bix-back. */
+.bix-sheet-head { display: flex; align-items: center; gap: 8px; min-height: 56px; }
