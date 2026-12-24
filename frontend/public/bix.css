@@ -204,6 +204,7 @@ body {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.4em; text-decoration: none; }
 .bix-button.ghost { background: transparent; color: var(--bix-text); border: 1px solid var(--bix-border-strong); }
 .bix-button.ghost:hover { filter: none; background: var(--bix-surface); }
+.bix-button.ghost[aria-pressed="true"] { background: var(--bix-surface); border-color: var(--bix-text-muted); }   /* a toggle that is on */
 .bix-button.danger { background: transparent; color: var(--bix-danger); border: 1px solid currentColor; }
 .bix-button.small { min-height: 32px; padding: 0 10px; font-size: 0.82rem; }
 @media (pointer: coarse) { .bix-button.small { min-height: var(--bix-tap); } }
@@ -252,7 +253,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .bix-tabs > * { min-height: var(--bix-tap); display: inline-flex; align-items: center; background: none; border: 0;
   padding: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--bix-text-soft); font: 400 0.95rem var(--bix-sans);
   text-decoration: none; cursor: pointer; white-space: nowrap; }
-.bix-tabs > [aria-selected="true"], .bix-tabs > [aria-current] { color: var(--bix-text); border-bottom-color: var(--bix-accent); }
+.bix-tabs > [aria-selected="true"], .bix-tabs > [aria-current], .bix-tabs > [aria-pressed="true"] { color: var(--bix-text); border-bottom-color: var(--bix-accent); }
 
 /* Status: always a shape as well as a colour (Matt is colourblind).
    <span class="bix-status" data-s="ok">Synced</span>   ok ● · warn ! · err ✕ · idle ○ · stop ■ */
