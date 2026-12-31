@@ -93,7 +93,7 @@ def test_every_turn_gets_the_map_of_branches_and_notes(conn):
     assert last.endswith("main question") and "[Map" not in everything(ctx).replace(last, "")
     tree = last[last.index("[Map"):last.index("[End of the map")].splitlines()
     assert tree[1:] == [
-        "Main thread (you are here)",
+        "Main thread (you are replying here)",
         '- Thread "Tomatoes" (open)',
         '  Made on "Tomatoes", in the reply to "What should I plant?"',
         "  The assistant last said: Cherry ones",
@@ -114,8 +114,19 @@ def test_every_turn_gets_the_map_of_branches_and_notes(conn):
     # In a thread: the same map from there, and still no later main messages.
     ctx = context.thread_context(conn, toms)
     last = ctx.messages[-1]["content"]
-    assert last.endswith("thread question") and 'Thread "Tomatoes" (open; you are here)' in last
+    assert last.endswith("thread question") and 'Thread "Tomatoes" (open; you are replying here)' in last
     assert "buy seeds" in last and "main question" not in everything(ctx) and "indoors?" not in everything(ctx)
+
+
+def test_the_model_is_told_what_the_maps_words_mean_before_there_is_a_map(conn):
+    conv = db.create_conversation(conn, "local", "m")["id"]
+    db.start_turn(conn, conv, None, "hi", "local", "m")
+    ctx = context.main_context(conn, conv)
+    assert ctx.messages == [{"role": "user", "content": "hi"}]
+    told = ctx.system.lower()
+    for word in ("main thread", "side thread", "agent", "note", "bookmark", "open", "closes", "replaces",
+                 "you are replying here"):
+        assert word in told, word
 
 
 def test_the_map_follows_the_conversation_as_it_changes(conn):

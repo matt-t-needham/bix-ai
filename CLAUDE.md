@@ -116,6 +116,8 @@ docker run --rm -u 1000:1000 -e HOME=/tmp -v "$PWD/frontend:/w" -w /w node:22-al
   gets. Thread summaries don't get it. An agent's brief must never be in it.
 - **The map goes just before the user's latest message**, not in the system prompt: it changes
   often, and there it would empty a local model's prompt cache on every note.
+- **`context.SYSTEM` explains the place** (threads, notes, versions, what a turn can't see) in every
+  chat, before there is a map. A new word or state in the map, or a new feature, goes there too.
 - **Anchor names are unique in a conversation and never change** (`db._new_name`): the user sees
   them and the model refers to things by them.
 - **Pro is stateless per turn:** the whole assembled context goes in on stdin (argv is

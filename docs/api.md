@@ -305,7 +305,7 @@ while the conversation has nothing to map. An agent sees only its brief, but can
 
 ```
 [Map of this conversation, from the app, as it is now]
-Main thread (you are here)
+Main thread (you are replying here)
 - Thread "Tomatoes" (closed)
   Made on "Tomatoes", in the reply to "What should I plant?"
   Summary: Cherry tomatoes suit the balcony.

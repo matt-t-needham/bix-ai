@@ -107,7 +107,7 @@ def _way_to(items: list[Item], here: int | None) -> list[int]:
 def _headline(item: Item, way: list[int], numbers: bool) -> str:
     about = [item.state] if item.state else []
     if item.thread_id is not None and item.thread_id in way[-1:]:
-        about.append("you are here")
+        about.append("you are replying here")
     if item.replaced:
         about.append("on a message the user has since replaced")
     number = f"thread {item.thread_id}: " if numbers and item.thread_id is not None else ""
@@ -169,6 +169,6 @@ def for_turn(conn: sqlite3.Connection, conv_id: int, here: int | None) -> str:
     alone = here is not None and len(items) == 1 and items[0].thread_id == here and not items[0].inside
     if not items or alone:
         return ""
-    main = db.MAIN_NAME + (" (you are here)" if here is None else "")
+    main = db.MAIN_NAME + (" (you are replying here)" if here is None else "")
     return (f"[Map of this conversation, from the app, as it is now]\n{main}\n{render(items, here=here)}\n"
             "[End of the map. The user's message follows.]")
