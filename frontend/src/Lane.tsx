@@ -31,10 +31,11 @@ function Fold({ threadId }: { threadId: number }) {
   const { full, actions } = useApp();
   const t = full?.threads.find((x) => x.id === threadId);
   if (!t) return null;
+  const name = full?.anchors.find((a) => a.id === t.anchor_id)?.name ?? "";
   return (
     <button className="fold" onClick={() => actions.openThread(threadId)}>
       <Shape status="done" />
-      <span className="fold-label">Thread folded here:</span> {short(t.summary ?? "", 160)}
+      <span className="fold-label">Thread “{name}” folded here:</span> {short(t.summary ?? "", 160)}
     </button>
   );
 }

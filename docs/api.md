@@ -77,9 +77,9 @@ text (Markdown syntax stripped, links reduced to their text), cut on a word boun
      "usage": {"input_tokens": 0, "output_tokens": 6, "estimated": true}, "created_at": "…"}
   ],
   "anchors": [
-    {"id": 4, "message_id": 11, "kind": "thread", "start": 0, "end": 8,
+    {"id": 4, "message_id": 11, "kind": "thread", "name": "Tomatoes", "start": 0, "end": 8,
      "quote": "Tomatoes", "body": null, "active": true, "created_at": "…"},
-    {"id": 5, "message_id": 11, "kind": "note", "start": 13, "end": 22,
+    {"id": 5, "message_id": 11, "kind": "note", "name": "basil", "start": 13, "end": 22,
      "quote": "**basil**", "body": "buy seeds", "active": true, "created_at": "…"}
   ],
   "threads": [
@@ -101,6 +101,10 @@ text (Markdown syntax stripped, links reduced to their text), cut on a word boun
 - `anchors` lists every anchor in the conversation, including those on older versions;
   `active: false` means its message is no longer on an active path (it was edited).
 - `kind`: `thread`, `note`, `bookmark`, or `questions` (server-made, phase 2).
+- `name`: made by the server from the quote as plain text (at most 48 characters), or an
+  agent's title. Unique in the conversation, whatever the kind and ignoring case: the second
+  "basil" is "basil (2)". It never changes. A thread's name is its anchor's. The model gets the
+  same names, so show them.
 - `agent_title` and `agent_state` are null for the user's own threads; see "Agents".
 - `question_items` (phase 2): `{"id", "anchor_id", "index", "text", "state": "open"|"answered", "answered_by": "model"|"user"|null, "answered_in_message_id"}`.
 
@@ -287,6 +291,29 @@ the newest message on the parent's active path (main, or the parent thread). `40
 the thread has no complete reply yet; `502` with the reason if the summary call fails
 (the thread stays open). In the main thread's model context, the thread's quote, full
 transcript and summary appear right after the fold point.
+
+## What the model sees of all this
+
+Every turn, in every mode, gets a map of the conversation just before the user's latest message:
+every thread, agent, note and bookmark, nested under the thread it is in, with its name, quote,
+where the quote is from, and its state. Notes come with their text, closed threads with their
+summary, open ones with the last exchange (not for a thread the turn is inside). Things on a
+replaced version of a message say so. A thread turn gets the whole map too, but still no main
+messages after its anchor. A map over 16,000 characters is shortened, and says so. There is none
+while the conversation has nothing to map. An agent sees only its brief, but can call
+`list_threads`, which gives the same map with thread numbers and agents' answers.
+
+```
+[Map of this conversation, from the app, as it is now]
+Main thread (you are here)
+- Thread "Tomatoes" (closed)
+  Made on "Tomatoes", in the reply to "What should I plant?"
+  Summary: Cherry tomatoes suit the balcony.
+- Note "basil"
+  Made on "**basil**", in the reply to "What should I plant?"
+  The note says: buy seeds
+[End of the map. The user's message follows.]
+```
 
 ## Drafts
 

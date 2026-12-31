@@ -1,8 +1,8 @@
 """The tools only Pro replies get, through bix_mcp.py: what this run can do, and
-the conversation's side threads, agents' included.
+the conversation's side threads, agents' included, with the user's notes and bookmarks.
 
 A run's token names its conversation (apptools.RunContext), and nothing outside
-it can be read. Notes and bookmarks are never shown: they are the user's own.
+it can be read.
 """
 import logging
 import sqlite3
@@ -11,6 +11,7 @@ from collections.abc import Callable
 import apptools
 import config
 import db
+import outline
 from apptools import CallResult, RunContext
 from streaming.events import ToolSpec
 
@@ -18,12 +19,11 @@ log = logging.getLogger("router")
 
 # The CLI refuses a tool result over about 25k tokens outright.
 TRANSCRIPT_MAX_CHARS = 60_000
-LINE_MAX = 200
 
 NOT_AVAILABLE = (
     "a shell or any way to run commands or code; files, on the user's computers or anywhere else; "
-    "pages on a private network or behind a login; the user's notes and bookmarks; other "
-    "conversations; doing anything after this reply has ended"
+    "pages on a private network or behind a login; other conversations; "
+    "doing anything after this reply has ended"
 )
 
 
@@ -48,46 +48,22 @@ def _capabilities(_conn: sqlite3.Connection, run: RunContext) -> str:
     ])
 
 
-def _line(text: str) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= LINE_MAX else text[:LINE_MAX - 1] + "…"
-
-
 def _heading(conn: sqlite3.Connection, t: sqlite3.Row) -> str:
-    if t["agent_title"] is not None:
-        return f'Agent "{t["agent_title"]}"'
-    return f'The user\'s thread on "{_line(db.get_anchor_row(conn, t["anchor_id"])["quote"])}"'
-
-
-def _state(conn: sqlite3.Connection, t: sqlite3.Row) -> str:
-    if t["agent_title"] is None:
-        return "closed" if t["status"] == "done" else "open"
-    if t["agent_state"] != "failed":
-        return t["agent_state"]
-    return f"failed: {db.active_path(conn, t['conversation_id'], t['id'])[-1]['error']}"
+    kind = "Thread" if t["agent_title"] is None else "Agent"
+    state = outline.thread_state(t, db.active_path(conn, t["conversation_id"], t["id"]))
+    return f'{kind} "{db.get_anchor_row(conn, t["anchor_id"])["name"]}" ({state})'
 
 
 def _list_threads(conn: sqlite3.Connection, run: RunContext) -> str:
-    threads = {t["id"]: t for t in conn.execute(
-        "SELECT * FROM threads WHERE conversation_id = ? ORDER BY id", (run.conversation_id,))}
-    if not threads:
-        return "There are no side threads in this conversation."
-    current = {a["id"] for a in db.conversation_full(conn, run.conversation_id)["anchors"] if a["active"]}
-    lines = []
-    for t in threads.values():
-        parent = threads.get(t["parent_thread_id"])
-        where = f"in: {_heading(conn, parent)}" if parent else "in: the main thread"
-        who = "started by: the user"
-        if t["agent_title"] is not None:
-            by_agent = parent is not None and parent["agent_title"] is not None
-            who = "started by: the agent it is in" if by_agent else "started by: you, in a reply"
-        parts = [f"thread {t['id']}: {_heading(conn, t)}", who, where, f"state: {_state(conn, t)}"]
-        if t["anchor_id"] not in current:
-            parts.append("on a message the user has since replaced")
-        if t["summary"]:
-            parts.append(f"summary: {_line(t['summary'])}")
-        lines.append("- " + "; ".join(parts))
-    return "\n".join(["Use the number with read_thread. Never show it to the user.", *lines])
+    items = outline.build(conn, run.conversation_id)
+    if not items:
+        return "There are no side threads, notes or bookmarks in this conversation."
+    return "\n".join([
+        "What hangs off the main thread; each thing is indented under the thread it is in. An agent "
+        "directly under the main thread was started in a reply there, any other by the agent or in "
+        "the thread it is under.",
+        "Use a thread's number with read_thread. Never show the number to the user: use the name.",
+        outline.render(items, numbers=True)])
 
 
 def _read_thread(conn: sqlite3.Connection, run: RunContext, thread: object) -> str:
@@ -100,7 +76,7 @@ def _read_thread(conn: sqlite3.Connection, run: RunContext, thread: object) -> s
     is_agent = row["agent_title"] is not None
     names = {"user": "The instructions it was given", "assistant": "Its answer"} if is_agent else \
         {"user": "User", "assistant": "Assistant"}
-    parts = [f"{_heading(conn, row)} ({_state(conn, row)})"]
+    parts = [_heading(conn, row)]
     for m in db.active_path(conn, row["conversation_id"], row["id"]):
         unfinished = "" if m["status"] == "complete" else " (unfinished)"
         parts.append(f"{names[m['role']]}{unfinished}:\n{m['content'] or '(nothing)'}")
@@ -118,8 +94,9 @@ _PRO_ONLY: list[tuple[apptools.Tool, Callable[..., str]]] = [
     (apptools.Tool(ToolSpec("capabilities", "What you and your agents can and can't do in this reply: tools, how many "
               "agents may run at once, the model, the time limit, and what isn't available.",
               _NO_ARGS), "read"), _capabilities),
-    (apptools.Tool(ToolSpec("list_threads", "The side threads in this conversation, agents' included: title or quoted "
-              "passage, who started each, its state, a one-line summary, and the number to give to "
+    (apptools.Tool(ToolSpec("list_threads", "The side threads in this conversation, agents' included, and the user's "
+              "notes and bookmarks: each one's name, the passage it was made on, its state, a "
+              "one-line summary or the note's text, and for a thread the number to give to "
               "read_thread.", _NO_ARGS), "read"), _list_threads),
     (apptools.Tool(ToolSpec("read_thread", "Everything in one side thread. For an agent's thread that includes the "
               "full instructions it was given.",

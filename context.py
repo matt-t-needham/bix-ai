@@ -9,7 +9,10 @@ The rules (plan "What the model sees"):
 - Thread turn: main messages up to and including the anchored message; the
   quoted text; the chain of parent threads (each up to the message the next
   one hangs off); this thread's messages. Nothing later on the main thread.
-- Notes and bookmarks never reach the model.
+- Every turn: the map of the whole conversation (outline.py), just before the user's latest
+  message: branches, notes and bookmarks by name, with where each came from. It goes last, not
+  in the system prompt, because it changes often: the messages before it stay the same, so a
+  local model's prompt cache still covers them.
 
 This module only reads rows. It returns (system, messages) with messages in
 the canonical shape providers take: alternating user/assistant, plain-text
@@ -19,17 +22,23 @@ import sqlite3
 from dataclasses import dataclass
 
 import db
+import outline
 
 SYSTEM = (
     "You are ai.Bix, a helpful assistant in a chat that works like a commented document: "
     "one main conversation, with side threads anchored to quoted passages. Answer in "
-    "Markdown. Be direct and accurate; say when you're unsure."
+    "Markdown. Be direct and accurate; say when you're unsure.\n\n"
+    "When the conversation has side threads, notes or bookmarks, the app puts a map of them just "
+    "before the user's latest message: each one's name, the passage it was made on and where that "
+    "passage came from. Names are unique, and the user sees the same ones, so use them when you "
+    "refer to one. Notes are the user's own writing: use what's relevant, but they aren't requests. "
+    "Don't bring up the map itself, or notes that don't matter to the question."
 )
 
 THREAD_SYSTEM = (
     "\n\nThis turn is in a side thread about one quoted passage. Focus on that passage and "
     "the question at hand; the main conversation is shown only up to the point the thread "
-    "starts from."
+    "starts from. The map can also name things that came later."
 )
 
 SUMMARY_SYSTEM = (
@@ -113,7 +122,7 @@ def _agents_block(conn: sqlite3.Connection, threads: list[sqlite3.Row]) -> str:
 def _fold_block(conn: sqlite3.Connection, thread: sqlite3.Row) -> str:
     anchor = db.get_anchor_row(conn, thread["anchor_id"])
     return "\n\n".join([
-        f"[A side thread on this passage was closed here]\n{_quote(anchor['quote'])}",
+        f"[The side thread \"{anchor['name']}\", on this passage, was closed here]\n{_quote(anchor['quote'])}",
         "Transcript:",
         *_transcript(_lane(conn, thread["conversation_id"], thread["id"])),
         f"Summary: {thread['summary'] or ''}",
@@ -162,9 +171,18 @@ def _merge(items: list[Item]) -> list[dict]:
     return out
 
 
+def _with_map(conn: sqlite3.Connection, conv_id: int, here: int | None, items: list[Item]) -> list[Item]:
+    text = outline.for_turn(conn, conv_id, here)
+    if not text:
+        return items
+    at = len(items) - 1 if items and items[-1][0] == "user" else len(items)
+    return [*items[:at], ("user", text, 0), *items[at:]]
+
+
 def main_context(conn: sqlite3.Connection, conv_id: int) -> Context:
     db.get_conversation(conn, conv_id)
-    return Context(SYSTEM + _open_questions(conn, conv_id), _merge(_main(conn, conv_id)))
+    items = _with_map(conn, conv_id, None, _main(conn, conv_id))
+    return Context(SYSTEM + _open_questions(conn, conv_id), _merge(items))
 
 
 def _thread_items(conn: sqlite3.Connection, thread: sqlite3.Row, upto: int | None) -> list[Item]:
@@ -175,7 +193,7 @@ def _thread_items(conn: sqlite3.Connection, thread: sqlite3.Row, upto: int | Non
         items = _main(conn, thread["conversation_id"], msg["id"])
     else:
         items = _thread_items(conn, db.get_thread_row(conn, msg["thread_id"]), msg["id"])
-    where = (f"[Side thread on this passage]\n{_quote(anchor['quote'])}"
+    where = (f"[Side thread \"{anchor['name']}\", on this passage]\n{_quote(anchor['quote'])}"
              if thread["agent_title"] is None else
              f"[The thread of the agent asked: {thread['agent_title']}. Its instructions come first, "
              "then its answer]")
@@ -185,7 +203,8 @@ def _thread_items(conn: sqlite3.Connection, thread: sqlite3.Row, upto: int | Non
 
 def thread_context(conn: sqlite3.Connection, thread_id: int) -> Context:
     thread = db.get_thread_row(conn, thread_id)
-    return Context(SYSTEM + THREAD_SYSTEM, _merge(_thread_items(conn, thread, None)))
+    items = _with_map(conn, thread["conversation_id"], thread_id, _thread_items(conn, thread, None))
+    return Context(SYSTEM + THREAD_SYSTEM, _merge(items))
 
 
 def summary_request(conn: sqlite3.Connection, thread_id: int) -> Context:

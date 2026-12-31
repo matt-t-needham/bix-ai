@@ -27,9 +27,10 @@ export function PanelStack({ stack, inert }: { stack: Panel[]; inert: boolean })
   const { full, actions } = useApp();
   const strips = Math.min(stack.length - 1, MAX_STRIPS);
   const name = (p: Panel) => {
-    if (p.kind === "note") return "Note";
-    const agent = agentOf(full?.threads.find((t) => t.id === p.threadId));
-    return agent ? `Agent: ${agent.title}` : "Thread";
+    const thread = p.kind === "thread" ? full?.threads.find((t) => t.id === p.threadId) : undefined;
+    const anchorId = p.kind === "note" ? p.anchorId : thread?.anchor_id;
+    const kind = p.kind === "note" ? "Note" : agentOf(thread) ? "Agent" : "Thread";
+    return `${kind}: ${full?.anchors.find((a) => a.id === anchorId)?.name ?? ""}`;
   };
 
   // Closing the panel that held the focus would drop it at the top of the page:
@@ -63,12 +64,16 @@ export function PanelStack({ stack, inert }: { stack: Panel[]; inert: boolean })
   );
 }
 
-function PanelHead({ title, status, agent = false }: { title: string; status?: StatusWord; agent?: boolean }) {
+/** `kind` goes above the name; an agent's title says enough on its own. */
+function PanelHead({ title, kind, status }: { title: string; kind?: string; status?: StatusWord }) {
   const { actions } = useApp();
   return (
     <header className="panel-head bix-sheet-head">
       <button className="bix-back" onClick={() => actions.closePanel()}>Back</button>
-      <span className={agent ? "agent-title" : "bix-label"}>{title}</span>
+      <span className="panel-title">
+        {kind ? <span className="bix-label">{kind}</span> : null}
+        {title}
+      </span>
       {status ? <Status status={status} /> : <span />}
     </header>
   );
@@ -88,7 +93,7 @@ function AgentPanel({ threadId, title, state }: { threadId: number; title: strin
   const scrollRef = useStickToBottom(`${reply?.content.length ?? 0}:${reply?.status}:${status}`);
   return (
     <>
-      <PanelHead title={title} status={state} agent />
+      <PanelHead title={title} status={state} />
       <div className="panel-scroll" ref={scrollRef}>
         <Messages lane={threadId} />
       </div>
@@ -116,13 +121,13 @@ function UserThreadPanel({ threadId }: { threadId: number }) {
   };
   return (
     <>
-      <PanelHead title="Thread" status={thread.status} />
+      <PanelHead kind="Thread" title={anchor?.name ?? ""} status={thread.status} />
       <div className="panel-scroll" ref={scrollRef}>
         {anchor ? (
           <Quoted anchor={anchor} />
         ) : null}
         <Messages lane={threadId} />
-        {!msgs.length ? <p className="hint">Ask about the quoted passage. This thread sees the main thread up to it.</p> : null}
+        {!msgs.length ? <p className="hint">Ask about the quoted passage. This thread sees the main thread up to it, and a map of the other threads and notes.</p> : null}
         {done ? (
           <div className="summary">
             <span className="bix-label">Folded back with this summary</span>
@@ -184,10 +189,10 @@ function NotePanel({ anchorId }: { anchorId: number }) {
 
   return (
     <>
-      <PanelHead title="Note" />
+      <PanelHead kind="Note" title={anchor.name} />
       <div className="panel-scroll">
         <Quoted anchor={anchor} />
-        <textarea className="bix-input note" value={text} autoFocus placeholder="Your note. Never sent to the model." onChange={(e) => change(e.target.value)} />
+        <textarea className="bix-input note" value={text} autoFocus placeholder="Your note. The model can read it." onChange={(e) => change(e.target.value)} />
         <div className="meta">
           <span className={`save save-${state}`} role="status">
             {state === "saved" ? "Saved" : state === "saving" ? "Saving…" : (
