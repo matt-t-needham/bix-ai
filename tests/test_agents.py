@@ -332,6 +332,8 @@ def test_startup_migrates_the_live_database_and_stops_leftover_agents(monkeypatc
     db.run_sync(agent_is_running)
     with TestClient(main.app) as api:   # the app is killed and starts again
         reply, threads = stored(api, 1)
+        names = [a["name"] for a in api.get("/api/conversations/1").json()["anchors"]]
+    assert names[:2] == ["old", "old (2)"]   # the second startup names nothing again
     assert reply == "Hi.\n\nJob"
     assert (threads["Job"]["agent_state"], threads["Job"]["status"]) == ("stopped", "done")
     assert threads["Job"]["folded_after_message_id"] == threads["Job"]["messages"][0]["id"] - 1

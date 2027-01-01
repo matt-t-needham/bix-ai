@@ -118,15 +118,52 @@ def test_every_turn_gets_the_map_of_branches_and_notes(conn):
     assert "buy seeds" in last and "main question" not in everything(ctx) and "indoors?" not in everything(ctx)
 
 
-def test_the_model_is_told_what_the_maps_words_mean_before_there_is_a_map(conn):
+def test_no_map_while_there_is_nothing_to_show(conn):
     conv = db.create_conversation(conn, "local", "m")["id"]
     db.start_turn(conn, conv, None, "hi", "local", "m")
-    ctx = context.main_context(conn, conv)
-    assert ctx.messages == [{"role": "user", "content": "hi"}]
-    told = ctx.system.lower()
-    for word in ("main thread", "side thread", "agent", "note", "bookmark", "open", "closes", "replaces",
-                 "you are replying here"):
-        assert word in told, word
+    assert context.main_context(conn, conv).messages == [{"role": "user", "content": "hi"}]
+
+
+def test_a_thread_hears_of_later_anchors_but_never_gets_later_main_messages(conn):
+    conv = db.create_conversation(conn, "local", "m")["id"]
+    _, a1 = turn(conn, conv, None, "q1", "answer ALPHA")
+    t = thread_on(conn, conv, a1, "ALPHA")
+    _, a2 = turn(conn, conv, None, "LATER question", "LATER answer with GAMMA")
+    anchor(conn, conv, a2, "GAMMA", kind="bookmark")
+    db.start_turn(conn, conv, t, "why alpha?", "local", "m")
+
+    seen = everything(context.thread_context(conn, t))
+    start, end = seen.index("[Map"), seen.index("[End of the map")
+    assert 'Bookmark "GAMMA"' in seen[start:end] and 'in the reply to "LATER question"' in seen[start:end]
+    assert "LATER" not in seen[:start] + seen[end:]
+
+
+def test_earlier_messages_stay_the_same_from_one_turn_to_the_next(conn):
+    """So a prompt cache covers them: the map, which changes, is only ever in the latest message."""
+    conv = db.create_conversation(conn, "local", "m")["id"]
+    _, a1 = turn(conn, conv, None, "q1", "answer ALPHA BETA")
+    anchor(conn, conv, a1, "ALPHA", kind="bookmark")
+    _, a2 = db.start_turn(conn, conv, None, "q2", "local", "m")
+    first = context.main_context(conn, conv)
+    db.finish_message(conn, a2, content="a2", status="complete", error=None,
+                      input_tokens=0, output_tokens=1, estimated=True)
+    anchor(conn, conv, a1, "BETA", kind="note", body="changes the map")
+    db.start_turn(conn, conv, None, "q3", "local", "m")
+    second = context.main_context(conn, conv)
+
+    assert "[Map" in first.messages[-1]["content"] and 'Note "BETA"' in second.messages[-1]["content"]
+    assert second.system == first.system
+    assert second.messages[:len(first.messages) - 1] == first.messages[:-1]
+
+
+def test_a_map_exactly_at_the_limit_is_shown_whole():
+    def notes(last: int) -> list[outline.Item]:
+        return [outline.Item(kind="note", name=f"n{i}", quote="q", source="s", replaced=False,
+                             note="x" * (last if i == 9 else 1_700)) for i in range(10)]
+    size = 1 + outline.MAP_MAX - len(outline.render(notes(1)))
+    assert len(outline.render(notes(size))) == outline.MAP_MAX
+    assert "shortened" not in outline.render(notes(size))
+    assert "(Long notes are shortened.)" in outline.render(notes(size + 1))
 
 
 def test_the_map_follows_the_conversation_as_it_changes(conn):

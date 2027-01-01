@@ -299,7 +299,8 @@ every thread, agent, note and bookmark, nested under the thread it is in, with i
 where the quote is from, and its state. Notes come with their text, closed threads with their
 summary, open ones with the last exchange (not for a thread the turn is inside). Things on a
 replaced version of a message say so. A thread turn gets the whole map too, but still no main
-messages after its anchor. A map over 16,000 characters is shortened, and says so. There is none
+messages after its anchor. The map still names things made on those, quoting the passage and
+the message it is in. A map over 16,000 characters is shortened, and says so. There is none
 while the conversation has nothing to map. An agent sees only its brief, but can call
 `list_threads`, which gives the same map with thread numbers and agents' answers.
 

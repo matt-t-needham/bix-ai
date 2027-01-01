@@ -5,7 +5,8 @@ One provider for everything that has to know a conversation's shape: context.py 
 every turn, and protools.py's list_threads shows it with the numbers read_thread takes.
 
 The map covers the whole conversation, wherever the turn is. That is on purpose: a side thread
-doesn't see later main messages, but it does hear, by name, what else there is. What it never
+doesn't get later main messages, but it does hear what else there is, by name and quote, even
+when that was made on a main message after its anchor. What it never
 holds: an agent's brief; in a turn's map, an agent's answer or what was said last in the threads
 the turn is inside (context.py decides who sees those). This module only reads rows.
 """

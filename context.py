@@ -8,11 +8,11 @@ The rules (plan "What the model sees"):
   why it has none. It stands alone (no ids), so any model can use it.
 - Thread turn: main messages up to and including the anchored message; the
   quoted text; the chain of parent threads (each up to the message the next
-  one hangs off); this thread's messages. Nothing later on the main thread.
+  one hangs off); this thread's messages. No main messages after the anchored one, though
+  the map names things made on them, quoting the passage and the message it is in.
 - Every turn: the map of the whole conversation (outline.py), just before the user's latest
-  message: branches, notes and bookmarks by name, with where each came from. It goes last, not
-  in the system prompt, because it changes often: the messages before it stay the same, so a
-  local model's prompt cache still covers them.
+  message: branches, notes and bookmarks by name, with where each came from. See _with_map for
+  why it goes there and not in the system prompt.
 
 This module only reads rows. It returns (system, messages) with messages in
 the canonical shape providers take: alternating user/assistant, plain-text
@@ -194,6 +194,9 @@ def _merge(items: list[Item]) -> list[dict]:
 
 
 def _with_map(conn: sqlite3.Connection, conv_id: int, here: int | None, items: list[Item]) -> list[Item]:
+    """Put the map just before the latest user message. It is never stored, so next turn that
+    message is plain again and a prompt cache breaks there: each turn re-reads the previous user
+    message, reply and map, not the whole conversation as a map in the system prompt would make it."""
     text = outline.for_turn(conn, conv_id, here)
     if not text:
         return items
