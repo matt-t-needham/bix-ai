@@ -11,7 +11,7 @@ import { docFor, pickSelection } from "./anchors/dom";
 import type { Doc } from "./anchors/sourcemap";
 import { Composer, Messages } from "./Lane";
 import { PanelStack } from "./Panels";
-import { SelectionMenu, type MenuState } from "./SelectionMenu";
+import { samePassage, SelectionMenu, type MenuState } from "./SelectionMenu";
 import { SettingsPanel } from "./SettingsPanel";
 import { Sidebar } from "./Sidebar";
 import {
@@ -301,19 +301,25 @@ export function App() {
 
   useEffect(() => {
     let t: number | undefined;
+    let dragging = false; // a mouse selection still being made
+    let inMenu = false; // the last press was on the menu, which can clear the selection
+    const check = () => {
+      if (dragging) return;
+      const picked = pickSelection(lookup);
+      if (!picked && inMenu) return;
+      // The same passage again: leave the menu where it is (a right-click put it at the pointer).
+      setMenu((cur) => (picked && cur && samePassage(cur.picked, picked) ? cur : picked && { picked }));
+    };
+    // Dragging a selection handle on a phone changes the selection many times.
     const onChange = () => {
       window.clearTimeout(t);
-      t = window.setTimeout(() => {
-        if (menuRef.current?.open) return;
-        const picked = pickSelection(lookup);
-        setMenu(picked ? { picked, x: picked.rect.left + picked.rect.width / 2 - 40, y: picked.rect.bottom + 10, open: false } : null);
-      }, 150);
+      t = window.setTimeout(check, 150);
     };
     const onContext = (e: MouseEvent) => {
       const picked = pickSelection(lookup);
       if (!picked) return;
       e.preventDefault();
-      setMenu({ picked, x: e.clientX, y: e.clientY, open: true });
+      setMenu({ picked, at: { x: e.clientX, y: e.clientY } });
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -322,18 +328,29 @@ export function App() {
       else setStack((s) => s.slice(0, -1));
     };
     const onDown = (e: PointerEvent) => {
-      if (menuRef.current?.open && e.target instanceof Element && !e.target.closest(".menu")) setMenu(null);
+      inMenu = e.target instanceof Element && e.target.closest(".menu") !== null;
+      dragging = e.pointerType === "mouse" && e.button === 0 && !inMenu;
+      if (!inMenu) setMenu(null);
+    };
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      onChange();
     };
     document.addEventListener("selectionchange", onChange);
     document.addEventListener("contextmenu", onContext);
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onDown);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onUp);
     return () => {
       window.clearTimeout(t);
       document.removeEventListener("selectionchange", onChange);
       document.removeEventListener("contextmenu", onContext);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onUp);
     };
   }, [lookup]);
 
@@ -442,7 +459,7 @@ export function App() {
         </main>
         <PanelStack stack={stack} inert={settings} />
         {settings ? <SettingsPanel opener={settingsButton} onClose={() => setSettings(false)} fail={fail} /> : null}
-        {menu && !settings ? <SelectionMenu menu={menu} onOpen={() => setMenu({ ...menu, open: true })} onPick={(k) => void createAnchor(k)} onClose={() => setMenu(null)} /> : null}
+        {menu && !settings ? <SelectionMenu menu={menu} onPick={(k) => void createAnchor(k)} onClose={() => setMenu(null)} /> : null}
         {toast ? (
           <div className="toast" role="alert">
             <span className="bix-status" data-s="warn" aria-hidden="true" />

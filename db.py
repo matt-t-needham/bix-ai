@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TypeVar
 
 import config
+import titles
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -56,7 +57,8 @@ CREATE TABLE IF NOT EXISTS anchors (
     quote           TEXT NOT NULL,
     kind            TEXT NOT NULL CHECK (kind IN ('thread', 'note', 'bookmark', 'questions')),
     body            TEXT,
-    created_at      TEXT NOT NULL
+    created_at      TEXT NOT NULL,
+    name            TEXT NOT NULL DEFAULT ''   -- unique in the conversation, set once
 );
 CREATE TABLE IF NOT EXISTS threads (
     id                      INTEGER PRIMARY KEY,
@@ -153,6 +155,12 @@ def migrate(conn: sqlite3.Connection) -> None:
     for name, kind in _THREAD_COLUMNS.items():
         if name not in have:
             conn.execute(f"ALTER TABLE threads ADD COLUMN {name} {kind}")
+    if "name" not in {row["name"] for row in conn.execute("PRAGMA table_info(anchors)")}:
+        conn.execute("ALTER TABLE anchors ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+    for a in conn.execute("SELECT a.*, t.agent_title FROM anchors a LEFT JOIN threads t ON t.anchor_id = a.id "
+                          "WHERE a.name = '' ORDER BY a.id").fetchall():
+        name = _new_name(conn, a["conversation_id"], a["kind"], a["quote"], a["agent_title"])
+        conn.execute("UPDATE anchors SET name = ? WHERE id = ?", (name, a["id"]))
 
 
 R = TypeVar("R")
@@ -390,8 +398,26 @@ def versions(conn: sqlite3.Connection, message_id: int) -> dict:
 
 # ── Anchors and threads ───────────────────────────────────────────────────────
 
+NAME_MAX = 48
+MAIN_NAME = "Main thread"
+
+
+def _new_name(conn: sqlite3.Connection, conv_id: int, kind: str, quote: str,
+              agent_title: str | None) -> str:
+    """A name for a new anchor: an agent's title, else the start of the quote as plain text.
+    Threads, notes and bookmarks share one set of names, so a name alone says which one is
+    meant. It never changes afterwards: earlier messages may use it."""
+    base = agent_title or titles.title_from(quote, NAME_MAX) or kind.capitalize()
+    taken = {MAIN_NAME.casefold()} | {row["name"].casefold() for row in conn.execute(
+        "SELECT name FROM anchors WHERE conversation_id = ?", (conv_id,))}
+    name, n = base, 2
+    while name.casefold() in taken:
+        name, n = f"{base} ({n})", n + 1
+    return name
+
+
 def anchor_dict(row: sqlite3.Row, active_ids: set[int]) -> dict:
-    return {"id": row["id"], "message_id": row["message_id"], "kind": row["kind"],
+    return {"id": row["id"], "message_id": row["message_id"], "kind": row["kind"], "name": row["name"],
             "start": row["start_offset"], "end": row["end_offset"], "quote": row["quote"],
             "body": row["body"], "active": row["message_id"] in active_ids,
             "created_at": row["created_at"]}
@@ -457,8 +483,9 @@ def _insert_anchor(conn: sqlite3.Connection, msg: sqlite3.Row, *, kind: str, sta
     conv_id = msg["conversation_id"]
     cur = conn.execute(
         "INSERT INTO anchors (conversation_id, message_id, start_offset, end_offset, quote, kind, "
-        "body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (conv_id, msg["id"], start, end, quote, kind, body, now()))
+        "body, created_at, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (conv_id, msg["id"], start, end, quote, kind, body, now(),
+         _new_name(conn, conv_id, kind, quote, agent_title)))
     anchor_id = int(cur.lastrowid or 0)
     out: dict = {"anchor": anchor_dict(get_anchor_row(conn, anchor_id), {msg["id"]})}
     if kind == "thread":

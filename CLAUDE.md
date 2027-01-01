@@ -23,6 +23,8 @@ anchored to the exact text they came from. Models: local Ollama (the default), C
   then the code.
 - `context.py` is the heart: what the model sees on a main-thread turn, a thread turn and
   a fold summary. It only reads rows; `tests/test_context.py` pins its rules.
+- `outline.py`: the map of a conversation (branches, notes and bookmarks, and where each came
+  from), for `context.py` and `list_threads`. `titles.py`: Markdown → short plain titles.
 - `db.py`: schema and every query (SQLite, `DATA_DIR/bix-ai.db`).
 - `turns.py`: runs a turn (context → provider → SSE). `outcome.py`: what a call came to; stores
   the reply and writes the `spend` row and the `turn` log line. `agent_threads.py`: the same for
@@ -110,7 +112,14 @@ docker run --rm -u 1000:1000 -e HOME=/tmp -v "$PWD/frontend:/w" -w /w node:22-al
 - **Messages are immutable once complete.** An edit adds a version (same `version_group`
   and parent); the active path follows the newest child. Anchors are UTF-16 offsets into
   `content` and never move.
-- **Notes never reach the model**; context.py never reads anchor bodies.
+- **Notes reach every model**, cloud ones included, through the map (`outline.py`) that each turn
+  gets. Thread summaries don't get it. An agent's brief must never be in it.
+- **The map goes just before the user's latest message**, not in the system prompt: it changes
+  often, and there it would empty a local model's prompt cache on every note.
+- **`context.SYSTEM` explains the place** (threads, notes, versions, what a turn can't see) in every
+  chat, before there is a map. A new word or state in the map, or a new feature, goes there too.
+- **Anchor names are unique in a conversation and never change** (`db._new_name`): the user sees
+  them and the model refers to things by them.
 - **Pro is stateless per turn:** the whole assembled context goes in on stdin (argv is
   capped at 128 KB), `--no-session-persistence`, no settings files, an empty working
   directory. The CLI never sees `ANTHROPIC_API_KEY`. The subprocess is always reaped on

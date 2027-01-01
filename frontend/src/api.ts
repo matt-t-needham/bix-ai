@@ -46,6 +46,8 @@ export interface Anchor {
   id: number;
   message_id: number;
   kind: AnchorKind;
+  /** Unique in the conversation; the model knows it by this name too. */
+  name: string;
   start: number;
   end: number;
   quote: string;

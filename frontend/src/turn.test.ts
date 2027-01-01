@@ -11,7 +11,7 @@ const thread = (id: number, parent: number | null, over: Partial<Thread> = {}): 
   agent_title: `agent ${id}`, agent_state: "running", created_at: "", done_at: null, ...over,
 });
 const anchor = (id: number, message_id: number): Anchor => ({
-  id, message_id, kind: "thread", start: 0, end: 1, quote: "", body: null, active: true, created_at: "",
+  id, message_id, kind: "thread", name: `agent ${id - 100}`, start: 0, end: 1, quote: "", body: null, active: true, created_at: "",
 });
 const started = (t: number, brief: number, parent: number | null, on: number): TurnEvent => ({
   event: "agent_started",

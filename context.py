@@ -8,8 +8,11 @@ The rules (plan "What the model sees"):
   why it has none. It stands alone (no ids), so any model can use it.
 - Thread turn: main messages up to and including the anchored message; the
   quoted text; the chain of parent threads (each up to the message the next
-  one hangs off); this thread's messages. Nothing later on the main thread.
-- Notes and bookmarks never reach the model.
+  one hangs off); this thread's messages. No main messages after the anchored one, though
+  the map names things made on them, quoting the passage and the message it is in.
+- Every turn: the map of the whole conversation (outline.py), just before the user's latest
+  message: branches, notes and bookmarks by name, with where each came from. See _with_map for
+  why it goes there and not in the system prompt.
 
 This module only reads rows. It returns (system, messages) with messages in
 the canonical shape providers take: alternating user/assistant, plain-text
@@ -19,17 +22,45 @@ import sqlite3
 from dataclasses import dataclass
 
 import db
+import outline
 
+# How the place works, in every chat from its first message, so that the map and the bracketed
+# blocks mean something when they turn up. It never changes, so prompt caches keep it.
 SYSTEM = (
-    "You are ai.Bix, a helpful assistant in a chat that works like a commented document: "
-    "one main conversation, with side threads anchored to quoted passages. Answer in "
-    "Markdown. Be direct and accurate; say when you're unsure."
+    "You are ai.Bix, a helpful assistant in a chat that works like a commented document. Answer in "
+    "Markdown. Be direct and accurate; say when you're unsure.\n\n"
+    "# Where you are\n"
+    "A conversation has one main thread and can have branches. The user selects a passage in any "
+    "message, yours or their own, and makes one of these on it:\n"
+    "- A side thread: a separate conversation with you about that passage. It can have side threads "
+    "of its own. While it is open, the thread it came from doesn't get its messages. When the user "
+    "closes it, they are added there with a summary, after the newest message at that moment.\n"
+    "- A note: the user's own writing, attached to the passage.\n"
+    "- A bookmark: a marked passage, with no text.\n"
+    "Some models can also start agents: each works on its own job in a side thread and reports back. "
+    "Only the user can make, change, close or delete threads, notes and bookmarks. You can suggest "
+    "one, but never say you made one. If the user edits a message, a new version replaces it and "
+    "what followed; things made on the old version stay there.\n\n"
+    "# What you can see\n"
+    "You are always in one thread, and your reply goes only there. You see its messages and what led "
+    "to it, closed threads included. Of any other branch you see only what the map says, which can "
+    "be just an excerpt: don't guess the rest. Say what's missing, or read it if you have a tool "
+    "for that.\n"
+    "The map comes just before the user's latest message once there is something to show. It is added "
+    "by the app, not written by the user. It lists every branch, note and bookmark, each indented "
+    "under the thread it is in, with the passage it was made on and where that passage is. \"You are "
+    "replying here\" marks your thread.\n\n"
+    "# Using it\n"
+    "Names are unique and the user sees the same ones, so call things by name. Use notes and other "
+    "branches when they bear on the question, and point out when they contradict each other or you. "
+    "A note is not a request. Don't describe the map, or bring up what doesn't matter to the question."
 )
 
 THREAD_SYSTEM = (
-    "\n\nThis turn is in a side thread about one quoted passage. Focus on that passage and "
-    "the question at hand; the main conversation is shown only up to the point the thread "
-    "starts from."
+    "\n\n# This turn\n"
+    "You are in a side thread, not the main one. Focus on its passage and the question at hand. You "
+    "see the conversation it came from only up to the message with that passage. The map can also "
+    "name things that came later."
 )
 
 SUMMARY_SYSTEM = (
@@ -113,7 +144,7 @@ def _agents_block(conn: sqlite3.Connection, threads: list[sqlite3.Row]) -> str:
 def _fold_block(conn: sqlite3.Connection, thread: sqlite3.Row) -> str:
     anchor = db.get_anchor_row(conn, thread["anchor_id"])
     return "\n\n".join([
-        f"[A side thread on this passage was closed here]\n{_quote(anchor['quote'])}",
+        f"[The side thread \"{anchor['name']}\", on this passage, was closed here]\n{_quote(anchor['quote'])}",
         "Transcript:",
         *_transcript(_lane(conn, thread["conversation_id"], thread["id"])),
         f"Summary: {thread['summary'] or ''}",
@@ -162,9 +193,21 @@ def _merge(items: list[Item]) -> list[dict]:
     return out
 
 
+def _with_map(conn: sqlite3.Connection, conv_id: int, here: int | None, items: list[Item]) -> list[Item]:
+    """Put the map just before the latest user message. It is never stored, so next turn that
+    message is plain again and a prompt cache breaks there: each turn re-reads the previous user
+    message, reply and map, not the whole conversation as a map in the system prompt would make it."""
+    text = outline.for_turn(conn, conv_id, here)
+    if not text:
+        return items
+    at = len(items) - 1 if items and items[-1][0] == "user" else len(items)
+    return [*items[:at], ("user", text, 0), *items[at:]]
+
+
 def main_context(conn: sqlite3.Connection, conv_id: int) -> Context:
     db.get_conversation(conn, conv_id)
-    return Context(SYSTEM + _open_questions(conn, conv_id), _merge(_main(conn, conv_id)))
+    items = _with_map(conn, conv_id, None, _main(conn, conv_id))
+    return Context(SYSTEM + _open_questions(conn, conv_id), _merge(items))
 
 
 def _thread_items(conn: sqlite3.Connection, thread: sqlite3.Row, upto: int | None) -> list[Item]:
@@ -175,7 +218,7 @@ def _thread_items(conn: sqlite3.Connection, thread: sqlite3.Row, upto: int | Non
         items = _main(conn, thread["conversation_id"], msg["id"])
     else:
         items = _thread_items(conn, db.get_thread_row(conn, msg["thread_id"]), msg["id"])
-    where = (f"[Side thread on this passage]\n{_quote(anchor['quote'])}"
+    where = (f"[Side thread \"{anchor['name']}\", on this passage]\n{_quote(anchor['quote'])}"
              if thread["agent_title"] is None else
              f"[The thread of the agent asked: {thread['agent_title']}. Its instructions come first, "
              "then its answer]")
@@ -185,7 +228,8 @@ def _thread_items(conn: sqlite3.Connection, thread: sqlite3.Row, upto: int | Non
 
 def thread_context(conn: sqlite3.Connection, thread_id: int) -> Context:
     thread = db.get_thread_row(conn, thread_id)
-    return Context(SYSTEM + THREAD_SYSTEM, _merge(_thread_items(conn, thread, None)))
+    items = _with_map(conn, thread["conversation_id"], thread_id, _thread_items(conn, thread, None))
+    return Context(SYSTEM + THREAD_SYSTEM, _merge(items))
 
 
 def summary_request(conn: sqlite3.Connection, thread_id: int) -> Context:

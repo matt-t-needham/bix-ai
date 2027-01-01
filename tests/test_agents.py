@@ -275,7 +275,18 @@ def test_no_reply_without_the_plugin_that_guards_page_lookups(api, monkeypatch):
 
 # ── Storage ───────────────────────────────────────────────────────────────────
 
-OLD_THREADS = """
+OLD_TABLES = """
+CREATE TABLE anchors (
+    id              INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id      INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    start_offset    INTEGER NOT NULL,
+    end_offset      INTEGER NOT NULL,
+    quote           TEXT NOT NULL,
+    kind            TEXT NOT NULL CHECK (kind IN ('thread', 'note', 'bookmark', 'questions')),
+    body            TEXT,
+    created_at      TEXT NOT NULL
+);
 CREATE TABLE threads (
     id                      INTEGER PRIMARY KEY,
     conversation_id         INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -295,7 +306,7 @@ def test_startup_migrates_the_live_database_and_stops_leftover_agents(monkeypatc
     path = db.db_path()
     path.parent.mkdir(parents=True)
     old = sqlite3.connect(path)
-    old.executescript(OLD_THREADS)   # everything else is unchanged, and made on first connect
+    old.executescript(OLD_TABLES)   # everything else is unchanged, and made on first connect
     old.close()
 
     def before(conn):
@@ -303,13 +314,16 @@ def test_startup_migrates_the_live_database_and_stops_leftover_agents(monkeypatc
         _, reply = db.start_turn(conn, conv, None, "q", *PRO.values())
         db.finish_message(conn, reply, content="old reply", status="complete", error=None,
                           input_tokens=0, output_tokens=0, estimated=False)
-        conn.execute("INSERT INTO anchors VALUES (1, 1, ?, 0, 3, 'old', 'thread', NULL, 'then')", (reply,))
+        for i, kind, body in (1, "thread", None), (2, "note", "mine"):
+            conn.execute("INSERT INTO anchors VALUES (?, 1, ?, 0, 3, 'old', ?, ?, 'then')", (i, reply, kind, body))
     db.run_sync(before)
 
     monkeypatch.setattr(access, "allowed", lambda _request: True)
     import main
     with TestClient(main.app) as api:
-        thread, = api.get("/api/conversations/1").json()["threads"]
+        full = api.get("/api/conversations/1").json()
+        thread, = full["threads"]
+        assert [(a["name"], a["body"]) for a in full["anchors"]] == [("old", None), ("old (2)", "mine")]
         assert (thread["id"], thread["status"], thread["agent_title"]) == (1, "open", None)
 
     def agent_is_running(conn):
@@ -318,6 +332,8 @@ def test_startup_migrates_the_live_database_and_stops_leftover_agents(monkeypatc
     db.run_sync(agent_is_running)
     with TestClient(main.app) as api:   # the app is killed and starts again
         reply, threads = stored(api, 1)
+        names = [a["name"] for a in api.get("/api/conversations/1").json()["anchors"]]
+    assert names[:2] == ["old", "old (2)"]   # the second startup names nothing again
     assert reply == "Hi.\n\nJob"
     assert (threads["Job"]["agent_state"], threads["Job"]["status"]) == ("stopped", "done")
     assert threads["Job"]["folded_after_message_id"] == threads["Job"]["messages"][0]["id"] - 1
@@ -355,23 +371,25 @@ def two_conversations():
         db.finish_agent(conn, made["thread"]["id"], "done", "Job done")
         for kind in ("note", "bookmark"):
             db.create_anchor(conn, conv, message_id=agent_reply, kind=kind, start=0, end=3, quote="Job",
-                             body="PRIVATE-NOTE")
+                             body=f"NOTE-{conv}")
         return conv, made["thread"]["id"]
     return db.run_sync(make, "use 31.7 cents"), db.run_sync(make, "OTHER-BRIEF")
 
 
-def test_mcp_tools_show_this_conversation_only_and_never_a_note(api, two_conversations):
+def test_mcp_tools_show_this_conversation_only(api, two_conversations):
     (conv, thread), (_, other) = two_conversations
     token = apptools.open_run(apptools.RunContext(conv, None, 1, "claude-sonnet-5-5", 3))
 
     def call(name, **arguments):
         r = api.post("/internal/mcp/tool", headers={"x-bix-run-token": token},
                      json={"name": name, "arguments": arguments}).json()
-        assert "PRIVATE-NOTE" not in r["text"] and "OTHER-BRIEF" not in r["text"]
+        assert "NOTE-2" not in r["text"] and "OTHER-BRIEF" not in r["text"]
         return r["text"], r["is_error"]
     try:
         listed, failed = call("list_threads")
         assert not failed and f"thread {thread}:" in listed and f"thread {other}:" not in listed
+        assert 'Agent "Job" (done)' in listed and 'Note "Job (2)"' in listed and "NOTE-1" in listed
+        assert "use 31.7 cents" not in listed   # a brief is for read_thread only
         text, failed = call("read_thread", thread=thread)
         assert not failed and "use 31.7 cents" in text and "Job done" in text
         for bad in ({"thread": other}, {"thread": 999}, {"thread": str(thread)}, {"thread": True}, {},
